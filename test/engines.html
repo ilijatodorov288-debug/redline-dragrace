@@ -1,0 +1,21 @@
+<!DOCTYPE html><html><head><meta charset="utf-8">
+<style>@font-face{font-family:'Saira Condensed';font-weight:800;src:url(../fonts/saira-condensed-latin-800-normal.woff2)}body{margin:0;background:#000}canvas{display:block}</style></head><body>
+<canvas id="c"></canvas>
+<script src="../js/data.js"></script><script src="../js/physics.js"></script><script src="../js/geo.js"></script><script src="../js/render.js"></script><script src="../js/fx.js"></script><script src="../js/engkit.js"></script><script src="../js/englayouts.js"></script><script src="../js/engine.js"></script>
+<script>
+// shots(list, cols): list of [engineId, parts, blown]
+window.shots = async (list, cols) => {
+  await document.fonts.load('800 12px "Saira Condensed"');
+  const cw = 1400 / cols, ch = cw * 360 / 640;
+  const c = document.getElementById('c');
+  c.width = 1400; c.height = Math.ceil(list.length / cols) * ch;
+  const x = c.getContext('2d');
+  list.forEach(([id, parts], i) => {
+    const px = (i % cols) * cw, py = Math.floor(i / cols) * ch;
+    const car = G.DATA.CARS.find((q) => q.engine === id) || G.DATA.CARS[0];
+    x.fillStyle = '#10141f'; x.fillRect(px, py, cw, ch);
+    G.ENGINEVIEW.still(x, px, py, cw, ch, { carId: car.id, engineId: id, parts });
+    x.strokeStyle = '#444'; x.strokeRect(px, py, cw, ch);
+  });
+};
+</script></body></html>

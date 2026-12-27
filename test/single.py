@@ -1,0 +1,23 @@
+# Packs the game into one offline HTML file: python3 test/single.py
+import base64, json, pathlib, re
+root = pathlib.Path(__file__).resolve().parent.parent
+b64 = lambda p: base64.b64encode((root / p).read_bytes()).decode()
+
+html = (root / 'index.html').read_text()
+css = re.sub(r'url\(\.\./(fonts/[^)]+)\)', lambda m: f'url(data:font/woff2;base64,{b64(m[1])})', (root / 'css/style.css').read_text())
+sounds = {f'sounds/{p.name}': b64(p) for p in sorted((root / 'sounds').glob('*.mp3'))}
+shim = '''(() => {
+const S = %s, real = window.fetch;
+window.fetch = (u, o) => S[u] ? Promise.resolve(new Response(Uint8Array.from(atob(S[u]), (c) => c.charCodeAt(0)))) : real(u, o);
+})();''' % json.dumps(sounds)
+
+def inline(m):
+    js = (root / m[1]).read_text()
+    return '<script>\n' + js.replace('</script', '<\\/script') + '\n</script>'
+
+html = html.replace('<link rel="stylesheet" href="css/style.css">', f'<style>\n{css}\n</style>')
+html = re.sub(r'<script src="([^"]+)"></script>', inline, html)
+html = html.replace('<script>', f'<script>{shim}</script>\n<script>', 1)
+out = root / 'dist/RedlineDragrace.html'
+out.write_text(html)
+print(out, round(out.stat().st_size / 1e6, 2), 'MB', len(sounds), 'sounds')

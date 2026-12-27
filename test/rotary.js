@@ -1,0 +1,32 @@
+/* The RX-7 upgrade screen uses rotary part names, and AWD cars are not sold an AWD kit. node test/rotary.js <dir> */
+const { chromium } = require('playwright');
+const serve = require('./serve');
+const out = process.argv[2];
+(async () => {
+  const { srv, url } = await serve();
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 2 });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.stack || e.message));
+  await page.goto(url);
+  await page.waitForSelector('.page');
+  const click = (sel) => page.click(sel);
+  const nav = (id) => click(`.rail [data-act=nav][data-id=${id}]`);
+  await page.evaluate(() => localStorage.setItem('redline-save-v1', JSON.stringify({ ts: Date.now(), cash: 9000000, cars: [], beaten: [] })));
+  await page.reload(); await page.waitForSelector('.page');
+  await click('[data-act=view][data-id=rx7]');
+  await click('[data-act=buycar]');
+  await nav('build');
+  await click('[data-act=tab][data-id=valves]');
+  await click('[data-act=part][data-id=valves][data-n="3"]');
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: `${out}/rotary.png` });
+  console.log('rotary parts:', (await page.locator('.cat b').allTextContents()).join(', '));
+  await nav('dealer');
+  await click('[data-act=view][data-id=sti]');
+  await click('[data-act=buycar]');
+  await nav('build');
+  console.log('AWD kit offered to an AWD car:', await page.locator('[data-act=tab][data-id=awd]').count() ? 'FAIL yes' : 'PASS no');
+  console.log('errors:', errors.length ? errors : 'none');
+  await browser.close(); srv.close();
+})().catch((e) => { console.error(e); process.exit(1); });

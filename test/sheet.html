@@ -1,0 +1,20 @@
+<!DOCTYPE html><html><head><meta charset="utf-8">
+<style>@font-face{font-family:'Saira Condensed';font-weight:800;src:url(../fonts/saira-condensed-latin-800-normal.woff2)}body{margin:0;background:#8b93a3;font:14px sans-serif}</style></head><body>
+<canvas id="c"></canvas>
+<script src="../js/data.js"></script><script src="../js/geo.js"></script><script src="../js/render.js"></script>
+<script>
+window.sheet = (list, cols, look) => {
+  const ids = list ? list.split(',') : G.DATA.CARS.map((c) => c.id);
+  const cw = 1500 / cols, ch = cw * 0.4, rows = Math.ceil(ids.length / cols);
+  const c = document.getElementById('c');
+  c.width = 1500; c.height = rows * ch; c.style.width = '1500px';
+  const x = c.getContext('2d');
+  ids.forEach((id, i) => {
+    const car = G.DATA.CAR[id];
+    const px = (i % cols) * cw, py = Math.floor(i / cols) * ch;
+    const geo = G.GEO[id], s = (cw - 20) / 540;
+    G.RENDER.drawCar(x, { carId: id, paint: car ? car.color : '#8a93a5', parts: {}, wing: -1, ...look }, { x: px + (cw - geo.L * s) / 2, ground: py + ch - 14, s, spin: 0.3 });
+    x.fillStyle = '#000'; x.font = '14px sans-serif'; x.fillText(car ? car.name : id, px + 8, py + 16);
+  });
+};
+</script></body></html>

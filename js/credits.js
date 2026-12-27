@@ -1,0 +1,42 @@
+/* Attribution for the recordings in sounds/. Same list as sounds/CREDITS.txt. */
+(function (G) {
+  'use strict';
+  // [recording, author, licence, source]
+  G.CREDITS = [
+    ["Rev sweep of a Scion FR-S on a DynoJet (four cylinders), cut into steady loops", "dezoris", "CC0 1.0", "https://freesound.org/people/dezoris/sounds/183654/"],
+    ["Rev sweep of a turbo Toyota Supra on a chassis dyno (inline six), cut into steady loops", "editboy23", "CC0 1.0", "https://freesound.org/people/editboy23/sounds/496171/"],
+    ["V8 dyno pull (1700 hp), cut into steady loops", "Ears68", "CC0 1.0", "https://freesound.org/people/Ears68/sounds/213665/"],
+    ["Supercharged Holden V8 (951 hp) dyno run-up, cut into steady loops", "Ears68", "CC0 1.0", "https://freesound.org/people/Ears68/sounds/177184/"],
+    ["Ferrari F50 V12 revving, cut into steady loops", "randomcarssounds (YouTube)", "CC BY 3.0", "https://commons.wikimedia.org/wiki/File:Ferrari_F50_-_engine_and_exhaust_sound_(YouTube_lXnOouQrUtM).opus"],
+    ["Mazda RX-8 rotary at full throttle, cut into steady loops", "cz125cz125 (YouTube)", "CC BY 3.0", "https://commons.wikimedia.org/wiki/File:Mazda_RX-8_-_engine_and_exhaust_sound_(YouTube_u-Lc2Nt3OR8).opus"],
+    ["Chevrolet Lacetti 1.4 start and idle (I4)", "AlexanderChe", "CC0 1.0", "https://freesound.org/people/AlexanderChe/sounds/362942/"],
+    ["2004 Saturn Vue engine start and idle (I4)", "tbsounddesigns", "CC0 1.0", "https://freesound.org/people/tbsounddesigns/sounds/405322/"],
+    ["Saab 900 16V turbo cold start (I4)", "KunstKonst", "CC BY-SA 4.0", "https://commons.wikimedia.org/wiki/File:Saab_900_16V_Turbo_Kaltstart.wav"],
+    ["BMW 320 (1988) engine (I6)", "ninebilly", "CC0 1.0", "https://freesound.org/people/ninebilly/sounds/173005/"],
+    ["Straight-piped Jeep inline six after start-up", "dudebrobrodude", "CC0 1.0", "https://freesound.org/people/dudebrobrodude/sounds/466715/"],
+    ["2019 Porsche Cayenne idling (V6)", "Robo9418", "CC0 1.0", "https://freesound.org/people/Robo9418/sounds/840317/"],
+    ["Chevrolet Caprice V8 at different speeds", "romanholtwick", "CC0 1.0", "https://freesound.org/people/romanholtwick/sounds/391671/"],
+    ["Ford 460 big-block V8 rev", "Henaway", "CC0 1.0", "https://freesound.org/people/Henaway/sounds/127980/"],
+    ["Chevrolet Corvette (V8): start, idle, revs", "kyles", "CC0 1.0", "https://freesound.org/people/kyles/sounds/637184/"],
+    ["'55 Chevy hot rod V8 idle", "tubbers", "CC0 1.0", "https://freesound.org/people/tubbers/sounds/570800/"],
+    ["Ferrari 360 Spider engine (flat-plane V8)", "PritzProductions", "CC0 1.0", "https://freesound.org/people/PritzProductions/sounds/241083/"],
+    ["BMW M6 start and idle (V10)", "Kinoton", "CC0 1.0", "https://freesound.org/people/Kinoton/sounds/478597/"],
+    ["BMW M70 V12 idling", "Johannes Maximilian", "CC BY-SA 4.0", "https://commons.wikimedia.org/wiki/File:M70.ogg"],
+    ["2003 Subaru Impreza WRX exhaust sounds (flat-4 turbo)", "ulose2piranha", "CC0 1.0", "https://freesound.org/people/ulose2piranha/sounds/273334/"],
+    ["2003 Subaru Impreza start-up and idle (flat-4)", "t33kno", "CC0 1.0", "https://freesound.org/people/t33kno/sounds/369797/"],
+    ["2006 Porsche Cayman S accelerating (flat-6)", "John64", "CC BY-SA 3.0", "https://commons.wikimedia.org/wiki/File:2006_Porsche_Cayman_S_engine_sound.wav"],
+    ["Mazda RX-7 twin-rotor start and revs", "Taz Ringer (YouTube)", "CC BY 3.0", "https://commons.wikimedia.org/wiki/File:Mazda_RX-7_-_engine_and_exhaust_sound_(YouTube_4z0y1H2REvE).opus"],
+    ["Peugeot 406 Turbo with an HKS blow-off valve", "nick7100 (YouTube)", "CC BY 3.0", "https://commons.wikimedia.org/wiki/File:Peugeot_406_Turbo_(turbocharged,_HKS_blow-off_valve)_-_engine_and_exhaust_sound_(YouTube_kx0Tvu4_K04).opus"],
+    ["Pistol Shot (exhaust pop or bang)", "LeMudCrab", "CC0 1.0", "https://freesound.org/people/LeMudCrab/sounds/163456/"],
+    ["AR15 pistol shot (exhaust pop or bang)", "michorvath", "CC0 1.0", "https://freesound.org/people/michorvath/sounds/427598/"],
+    ["Small pistol gunshot indoors (exhaust pop or bang)", "acidsnowflake", "CC0 1.0", "https://freesound.org/people/acidsnowflake/sounds/402789/"],
+    ["shotgun shoot (exhaust pop or bang)", "MrGungus", "CC0 1.0", "https://freesound.org/people/MrGungus/sounds/773873/"],
+    ["9mm pistol shot (exhaust pop or bang)", "michorvath", "CC0 1.0", "https://freesound.org/people/michorvath/sounds/427592/"],
+    ["An automatic rifle being shot once, metallic and punchy (exhaust pop or bang)", "serøutōnin--deprivəd", "CC0 1.0", "https://freesound.org/people/ser%C3%B8ut%C5%8Dnin--depriv%C9%99d/sounds/855655/"],
+    ["An M16 being shot once with crackly tail (exhaust pop or bang)", "serøutōnin--deprivəd", "CC0 1.0", "https://freesound.org/people/ser%C3%B8ut%C5%8Dnin--depriv%C9%99d/sounds/882374/"],
+    ["Centerfire Rifle Gun Shot 01 (exhaust pop or bang)", "LilMati", "CC0 1.0", "https://freesound.org/people/LilMati/sounds/411567/"],
+    ["Air (or steam) pressure release", "brunoboselli", "CC0 1.0", "https://freesound.org/people/brunoboselli/sounds/457294/"],
+    ["Steam/hiss", "wubitog", "CC0 1.0", "https://freesound.org/people/wubitog/sounds/234782/"],
+    ["Car tyre squeal (Freesound 71739)", "audible-edge (Tom Haigh)", "CC0 1.0", "https://freesound.org/people/audible-edge/sounds/71739/"],
+  ];
+})(window.G = window.G || {});

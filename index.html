@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Redline Dragrace</title>
+<meta name="claude:search" content="A 2D car racing and tuning game with side-view versions of real sports cars. A mechanic walks you through it to your first race. Buy parts in a pixel-art parts store, drag them onto a running engine cutaway and read the power on a dyno. Ten body kits, bumpers, lips, diffusers, hoods, roofs, exhaust tips, spoilers and rims. Climb drag ladders and knockout tournaments class by class, earn crates from XP, and run a five-lane highway with fuel stations, police chases and street racers.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="stage">
+  <div id="screen"></div>
+
+  <div id="race" hidden>
+    <canvas id="scene"></canvas>
+    <div id="race-msg"></div>
+    <div id="slip" hidden>
+      <div class="slip-head"><b>Time slip</b><span>Keep driving, the rest fills in</span><button id="btn-done">Results ›</button></div>
+      <div id="slip-grid"></div>
+    </div>
+
+    <button id="btn-quit" aria-label="Quit race"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
+    <button id="btn-box" aria-label="Gearbox mode">Auto</button>
+    <button id="btn-lane-up" class="lane" aria-label="Lane up"><svg viewBox="0 0 24 24"><path d="M5 15l7-7 7 7"/></svg></button>
+    <button id="btn-lane-down" class="lane" aria-label="Lane down"><svg viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></svg></button>
+    <button id="btn-race" hidden></button>
+    <button id="btn-pit" hidden></button>
+    <div id="stop-bar" hidden><button id="btn-rev"></button><button id="btn-end">END RUN</button></div>
+
+    <button id="pedal-clutch" class="pedal" aria-label="Clutch" hidden></button>
+    <button id="pedal-brake" class="pedal" aria-label="Brake"></button>
+    <button id="btn-nos" aria-label="Nitrous">
+      <svg viewBox="0 0 24 24"><rect x="7.500" y="7.500" width="9" height="14" rx="4"/><path d="M10 7.500V5h4v2.500M9 3.500h6M12 3.500V5M7.500 13h9"/></svg>
+    </button>
+    <button id="btn-down" class="paddle" aria-label="Shift down"></button>
+    <button id="btn-up" class="paddle" aria-label="Shift up"></button>
+    <div id="race-lever" hidden></div>
+    <button id="pedal-gas" class="pedal" aria-label="Accelerate"></button>
+  </div>
+
+  <div id="toast"></div>
+</div>
+<script src="js/data.js"></script>
+<script src="js/physics.js"></script>
+<script src="js/career.js"></script>
+<script src="js/geo.js"></script>
+<script src="js/kits.js"></script>
+<script src="js/render.js"></script>
+<script src="js/scenery.js"></script>
+<script src="js/gauges.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/controls.js"></script>
+<script src="js/fx.js"></script>
+<script src="js/highway.js"></script>
+<script src="js/race.js"></script>
+<script src="js/credits.js"></script>
+<script src="js/engkit.js"></script>
+<script src="js/englayouts.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/icons.js"></script>
+<script src="js/dyno.js"></script>
+<script src="js/garage.js"></script>
+<script src="js/bench.js"></script>
+<script src="js/catalog.js"></script>
+<script src="js/people.js"></script>
+<script src="js/shopscene.js"></script>
+<script src="js/shop.js"></script>
+<script src="js/crates.js"></script>
+<script src="js/dragfit.js"></script>
+<script src="js/racemenu.js"></script>
+<script src="js/results.js"></script>
+<script src="js/tutorial.js"></script>
+<script src="js/ui.js"></script>
+</body>
+</html>
