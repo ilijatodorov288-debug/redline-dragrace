@@ -87,13 +87,27 @@ const OLD_SAVE = {
   const matte = await page.evaluate(() => G.CAREER.lookPrice(1200, 'civic'));
   ok(s1.cars[0].build.finish === 'matte' && cashBefore - s1.cash === matte, 'a bought look is charged once and can be switched back to');
 
-  // Silver rims on a new car must not be mistaken for the old default.
+  // Painting a rim part is paid for once, on saving, and stays on the car.
   await tap('[data-act=styletab][data-id=wheels]');
-  await tap('[data-act=lookslot][data-id=rim]');
-  await tap('[data-act=look][data-id=rim][data-n="1"]');
-  await tap('[data-act=buylook]');
+  await tap('[data-act=rimedit]');
+  await tap('[data-act=rimpart][data-id=spoke]');
+  await tap('[data-act=rimcolor][data-id="#d0d4dc"]');
+  await page.waitForTimeout(100);
+  const beforePaint = (await saved()).cash;
+  ok(!(await saved()).cars[0].build.rimPaint, 'trying a rim colour does not save it');
+  await tap('[data-act=rimsave]');
+  const paintCost = await page.evaluate(() => G.CAREER.lookPrice(400, 'civic'));
+  ok(beforePaint - (await saved()).cash === paintCost, 'saving a paint job charges for it');
   await load();
-  ok((await saved()).cars[0].build.rim === '#d0d4dc', 'bought rim colour survives reload');
+  ok((await saved()).cars[0].build.rimPaint[-1].spoke === '#d0d4dc', 'rim paint survives reload');
+  await nav('paint');
+  await tap('[data-act=styletab][data-id=wheels]');
+  await tap('[data-act=rimedit]');
+  await tap('[data-act=rimreset]');
+  await page.waitForTimeout(100);
+  const beforeReset = (await saved()).cash;
+  await tap('[data-act=rimsave]');
+  ok(!(await saved()).cars[0].build.rimPaint && (await saved()).cash === beforeReset, 'going back to original colours is free');
   await nav('garage');
   ok((await page.textContent('.plate h2')).includes('Civic'), 'garage survives reload');
   await page.evaluate(() => localStorage.clear());

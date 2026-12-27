@@ -63,14 +63,16 @@
     if (geo.anchors) return geo.anchors;
     const ys = profile(geo, s);
     const top = (x) => ys[Math.max(0, Math.min(ys.length - 1, Math.round(x)))];
-    const peak = Math.max(...ys);
-    const roof = ys.map((y, x) => [x, y]).filter(([, y]) => y > peak - 7).map(([x]) => x);
+    // An open car has no roof to find: its profile says where roof and bonnet parts go instead.
+    const over = geo.roofSpan ? ys.slice(geo.roofSpan[0], geo.roofSpan[1] + 1) : ys;
+    const peak = Math.max(...over);
+    const roof = geo.roofSpan || ys.map((y, x) => [x, y]).filter(([, y]) => y > peak - 7).map(([x]) => x);
     const glassX = geo.glass.join(' ').match(/-?\d+(\.\d+)?/g).map(Number).filter((_, i) => i % 2 === 0);
     const wind = Math.max(...glassX);
     geo.anchors = {
       top, peak, roofA: roof[0], roofB: roof[roof.length - 1],
       // The bonnet runs from the foot of the screen to just short of the headlamps.
-      hoodA: wind + 6, hoodB: Math.max(wind + 40, geo.L - 34),
+      hoodA: geo.hoodSpan ? geo.hoodSpan[0] : wind + 6, hoodB: geo.hoodSpan ? geo.hoodSpan[1] : Math.max(wind + 40, geo.L - 34),
     };
     return geo.anchors;
   }
@@ -429,11 +431,11 @@
   const burnt = (k, x, len) => k.linear(k.ctx, x, 0, x + len, 0, [[0, '#4a5cff'], [0.28, '#8d43cf'], [0.55, '#d59a45'], [1, '#9aa2b2']]);
 
   // A tip seen from the side: the pipe, then the dark mouth at its end.
-  function tipTube(k, x, y, r, len, body) {
+  function tipTube(k, x, y, r, len, body, lip) {
     const c = k.ctx;
     poly(k, [[x, y - r], [x + len, y - r * 0.84], [x + len, y + r * 0.84], [x, y + r]], body || chrome(k, y - r, y + r));
     c.beginPath(); c.ellipse(x, y, r * 0.48, r, 0, 0, TAU);
-    c.fillStyle = '#e7ebf3'; c.fill();
+    c.fillStyle = lip || '#e7ebf3'; c.fill();
     c.beginPath(); c.ellipse(x + 0.3, y, r * 0.32, r * 0.74, 0, 0, TAU);
     c.fillStyle = '#050608'; c.fill();
   }
@@ -513,8 +515,10 @@
       poly(k, [[x, y - 4], [x + 5, y - 3.8], [x + 7, y + 3.8], [x + 3, y + 4]], '#07080b');
     } else {
       (n ? BORES[n] : STOCK_BORES[lv]).forEach(([dx, dy, r, len], i) => {
-        const skin = n === 6 || (!n && lv === 3) ? burnt(k, x + dx, len) : !n && lv === 2 && !i ? steel(k, y + dy, r) : undefined;
-        tipTube(k, x + dx, y + dy, r, len, skin);
+        // Bright chrome on a factory tip would stand out from a picture's paintwork.
+        const dim = k.dim && !n && !lv;
+        const skin = dim ? '#2b2f38' : n === 6 || (!n && lv === 3) ? burnt(k, x + dx, len) : !n && lv === 2 && !i ? steel(k, y + dy, r) : undefined;
+        tipTube(k, x + dx, y + dy, r, len, skin, dim ? '#7d8594' : undefined);
         if (n === 4) rod(k, x + 1, y + 7.8, x + 1, y - 7.8, '#5b6270', 2);
       });
     }

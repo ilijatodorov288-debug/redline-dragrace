@@ -635,25 +635,33 @@
     ctx.fillStyle = look.decalColor; ctx.fillRect(x0 + 18, sill - 4.6, x1 - x0 - 30, 1.2);
   }
 
-  // Sills, splitter, bumpers, diffuser and exhaust.
-  function paintLower(ctx, geo, s, look) {
+  // Sills, splitter, bumpers, diffuser and exhaust. `photo` marks a body that is a picture: it has its
+  // stock parts already, so only what has been added is painted.
+  function paintLower(ctx, geo, s, look, photo) {
     const { sill } = geo;
     const x0 = s.rear + s.dx - 1, x1 = s.front - s.dx + 1;
     const shine = (x, y, w) => { ctx.fillStyle = 'rgba(255,255,255,.22)'; ctx.fillRect(x, y, w, 0.7); };
-    const rocker = look.carbon ? weave(ctx) : linear(ctx, 0, sill + 6, 0, sill, [[0, tone(look.paint, -0.42)], [0.35, tone(look.paint, -0.62)], [1, tone(look.paint, -0.82)]]);
-    fill(ctx, P(`M ${x0} ${sill + 5.5} L ${x1} ${sill + 5.5} L ${x1 - 3} ${sill} L ${x0 + 3} ${sill} Z`), rocker);
-    shine(x0, sill + 5.3, x1 - x0);
+    if (!photo) {
+      const rocker = look.carbon ? weave(ctx) : linear(ctx, 0, sill + 6, 0, sill, [[0, tone(look.paint, -0.42)], [0.35, tone(look.paint, -0.62)], [1, tone(look.paint, -0.82)]]);
+      fill(ctx, P(`M ${x0} ${sill + 5.5} L ${x1} ${sill + 5.5} L ${x1 - 3} ${sill} L ${x0 + 3} ${sill} Z`), rocker);
+      shine(x0, sill + 5.3, x1 - x0);
+    }
     if (look.skirt || look.widebody) paintSkirt(ctx, geo, s, look);
 
     const fx0 = s.front + s.dx - 3, nose = geo.L;
     const kit = kitKit(ctx, geo, s, look);
+    kit.dim = !!photo;
     if (look.front) KITS.front(kit, look.front);
     // A kit bumper shows the intercooler through its own grille.
     if (look.intercooler && !look.front) {
       const w = nose - 10 - fx0;
-      ctx.fillStyle = '#07080b'; ctx.fillRect(fx0 + 5, sill + 3, w - 8, 14);
+      ctx.save();
+      // On a picture it sits in the car's own intake.
+      if (photo) ctx.clip(G.PHOTO.intake(geo));
+      else { ctx.fillStyle = '#07080b'; ctx.fillRect(fx0 + 5, sill + 3, w - 8, 14); }
       ctx.fillStyle = linear(ctx, 0, sill + 17, 0, sill + 4, [[0, '#eef2f9'], [1, '#6f7888']]);
-      for (let x = fx0 + 7; x < fx0 + w - 5; x += 2.6) ctx.fillRect(x, sill + 4.5, 1.1, 11);
+      for (let x = fx0 + 7; x < nose - 3; x += 2.6) if (photo || x < fx0 + w - 5) ctx.fillRect(x, sill + 4.5, 1.1, photo ? 30 : 11);
+      ctx.restore();
     }
     // The race bumper comes with a carbon splitter unless another lip is chosen.
     const lip = look.lip || (look.front === 2 ? 2 : 0);
@@ -661,10 +669,23 @@
 
     // tips 99 is "no exhaust at all", for the parts exporter's bare body.
     const piped = look.tips !== 99;
-    if (piped) KITS.plumbing(kit, look.tips, look.exhaust);
+    // A picture's body hides its pipes and silencer: only the tips show, and with the factory exhaust
+    // they just peek out behind the bumper.
+    const tucked = photo && !look.tips && !look.exhaust;
+    if (piped && !photo) KITS.plumbing(kit, look.tips, look.exhaust);
     if (look.rear) KITS.rear(kit, look.rear);
     if (look.diffuser) KITS.diffuser(kit, look.diffuser);
-    if (piped) KITS.mouths(kit, look.tips, look.exhaust);
+    if (piped) {
+      ctx.save();
+      if (tucked && !look.rear) {
+        const outside = new Path2D();
+        outside.rect(-80, -60, geo.L + 160, geo.H + 180);
+        outside.addPath(s.body);
+        ctx.clip(outside, 'evenodd');
+      }
+      KITS.mouths(kit, look.tips, look.exhaust);
+      ctx.restore();
+    }
 
     if (look.widebody) {
       for (const ax of [s.rear, s.front]) {
@@ -737,21 +758,28 @@
 
   function makeBody(geo, look, k) {
     const s = shape(geo);
-    const padX = 58, top = geo.H + 66;
+    // A drag kit reaches well past the tail, so its sprite starts further back.
+    const padX = Math.max(58, Math.ceil(G.PHOTO.overhang(geo, look)) + 6), top = geo.H + 66;
     const W = Math.ceil((geo.L + padX * 2) * k), H = Math.ceil((top + 8) * k);
     const c = canvas(W, H);
+    const photo = G.PHOTO.ready(geo);
     const ctx = c.getContext('2d');
-    ctx.putImageData(shadeBody(geo, s, look, k, padX, top, W, H), 0, 0);
-    ctx.setTransform(k, 0, 0, -k, padX * k, top * k);
-    if (geo.roof) paintSoftTop(ctx, geo, s);
-    paintGlass(ctx, geo, look);
-    paintDetails(ctx, geo, s, look);
-    // The outline goes on the bare shell: bumpers, pipes and bonnet gear bolt on over it.
-    stroke(ctx, s.body, 'rgba(4,5,9,.5)', 0.8);
-    paintLower(ctx, geo, s, look);
+    if (photo) {
+      G.PHOTO.paintBody(ctx, geo, s, look, k, padX, top);
+      ctx.setTransform(k, 0, 0, -k, padX * k, top * k);
+    } else {
+      ctx.putImageData(shadeBody(geo, s, look, k, padX, top, W, H), 0, 0);
+      ctx.setTransform(k, 0, 0, -k, padX * k, top * k);
+      if (geo.roof) paintSoftTop(ctx, geo, s);
+      paintGlass(ctx, geo, look);
+      paintDetails(ctx, geo, s, look);
+      // The outline goes on the bare shell: bumpers, pipes and bonnet gear bolt on over it.
+      stroke(ctx, s.body, 'rgba(4,5,9,.5)', 0.8);
+    }
+    paintLower(ctx, geo, s, look, photo);
     paintHoodGear(ctx, geo, look);
     if (look.roof) KITS.roof(kitKit(ctx, geo, s, look), look.roof);
-    paintMirror(ctx, geo, look);
+    if (!photo) paintMirror(ctx, geo, look);
     if (look.wing >= WINGS.length) KITS.wing(kitKit(ctx, geo, s, look), look.wing);
     else paintWing(ctx, geo, look, look.wing < 0 ? geo.wing : WINGS[look.wing]);
     return { c, padX, top, px: W * H };
@@ -759,8 +787,10 @@
 
   // ---------- wheels ----------
   const RIM_RATIO = [0.65, 0.72, 0.79];
+  const PLAIN = 6; // the drawn design that stands in for a photographed rim still on its way
 
-  function spokes(ctx, style, R, color) {
+  // colours may give the screws and the centre cap colours of their own.
+  function spokes(ctx, style, R, color, colours) {
     const metal = radial(ctx, 0, 0, R * 0.12, R, [[0, tone(color, -0.3)], [0.35, color], [0.72, tone(color, 0.34)], [1, tone(color, -0.1)]]);
     const hub = R * 0.25, lip = R * 0.93;
     const n = (count, fn) => { for (let i = 0; i < count; i++) { ctx.save(); ctx.rotate((i * TAU) / count); fn(); ctx.restore(); } };
@@ -857,18 +887,44 @@
     });
     // Hub: cap, lug nuts, centre badge.
     dot(ctx, 0, 0, hub * 1.14, radial(ctx, 0, 0, 0, hub * 1.14, [[0, tone(color, 0.2)], [0.75, color], [1, tone(color, -0.45)]]));
+    const { screw, cap } = colours;
     for (let i = 0; i < 5; i++) {
-      const a = (i * TAU) / 5 + 0.3;
-      dot(ctx, Math.cos(a) * hub * 0.74, Math.sin(a) * hub * 0.74, R * 0.05, '#1a1d24');
-      dot(ctx, Math.cos(a) * hub * 0.74, Math.sin(a) * hub * 0.74, R * 0.028, '#d9dee8');
+      const a = (i * TAU) / 5 + 0.3, x = Math.cos(a) * hub * 0.74, y = Math.sin(a) * hub * 0.74;
+      // Painted nuts are drawn fatter, so that the colour can be seen.
+      dot(ctx, x, y, R * (screw ? 0.062 : 0.05), screw ? tone(screw, -0.55) : '#1a1d24');
+      dot(ctx, x, y, R * (screw ? 0.045 : 0.028), screw || '#d9dee8');
     }
-    dot(ctx, 0, 0, hub * 0.4, '#14161c');
-    dot(ctx, 0, 0, hub * 0.26, radial(ctx, 0, 0, 0, hub * 0.26, [[0, '#ff6a72'], [1, '#8c0c1c']]));
+    dot(ctx, 0, 0, hub * (cap ? 0.5 : 0.4), cap ? radial(ctx, -hub * 0.2, -hub * 0.2, 0, hub * 0.7, [[0, tone(cap, 0.45)], [0.55, cap], [1, tone(cap, -0.5)]]) : '#14161c');
+    dot(ctx, 0, 0, hub * 0.26, cap ? tone(cap, -0.3) : radial(ctx, 0, 0, 0, hub * 0.26, [[0, '#ff6a72'], [1, '#8c0c1c']]));
   }
 
-  function makeWheel(r, look, k) {
+  // The outer lip's width as a share of the rim. A painted one is wider, so that its colour reads.
+  const lipWidth = (style, colours) => (style === 4 ? 0.27 : colours.lip ? 0.125 : 0.09);
+
+  // A two-piece rim's ring of screws, put just inside the lip of a drawn rim whose screws have a colour.
+  function boltRing(ctx, R, at, color, screw) {
+    ctx.beginPath();
+    ctx.arc(0, 0, R * at, 0, TAU);
+    ctx.lineWidth = R * 0.11;
+    ctx.strokeStyle = tone(color, -0.18);
+    ctx.stroke();
+    for (let i = 0; i < 20; i++) {
+      const a = (i * TAU) / 20, x = Math.cos(a) * R * at, y = Math.sin(a) * R * at;
+      dot(ctx, x, y, R * 0.045, tone(screw, -0.55));
+      dot(ctx, x, y, R * 0.032, screw);
+      dot(ctx, x - R * 0.01, y - R * 0.01, R * 0.011, 'rgba(255,255,255,.75)');
+    }
+  }
+
+  // still: for a picture that will not turn, the smear used at speed is left out.
+  function makeWheel(r, look, k, still) {
     const size = Math.ceil((r * 2 + 4) * k);
     const R = r * RIM_RATIO[look.rimSize];
+    const colours = look.rimPaint || {};
+    const photographed = look.wheel >= G.RIMS.FIRST;
+    const photo = photographed ? G.RIMS.sprite(look.wheel - G.RIMS.FIRST, look.rimPaint) : null;
+    const style = photographed ? PLAIN : look.wheel;
+    const color = colours.spoke || look.rim;
     const layer = (paint) => {
       const c = canvas(size, size);
       const ctx = c.getContext('2d');
@@ -926,7 +982,16 @@
       for (const a of [a0 + 0.22, (a0 + a1) / 2, a1 - 0.22]) dot(ctx, Math.cos(a) * R * 0.71, Math.sin(a) * R * 0.71, R * 0.04, tone(look.caliper, -0.55));
     });
 
-    const face = layer((ctx) => spokes(ctx, look.wheel, R * (look.wheel === 4 ? 0.98 : 1), look.rim));
+    const face = layer((ctx) => {
+      if (photo) {
+        // The photograph is the whole rim: face, screws, lip and cap.
+        const d = R * 2.08, px = Math.round(d * k);
+        ctx.drawImage(G.PHOTO.shrink(photo, px, px), -d / 2, -d / 2, d, d);
+        return;
+      }
+      spokes(ctx, style, R * (style === 4 ? 0.98 : 1), color, colours);
+      if (colours.screw) boltRing(ctx, R, 0.95 - lipWidth(style, colours), color, colours.screw);
+    });
     // The spokes' shadow on the brake gives the wheel its depth.
     const shade = canvas(size, size);
     const sx = shade.getContext('2d');
@@ -936,11 +1001,21 @@
     sx.fillRect(0, 0, size, size);
 
     const rim = layer((ctx) => {
-      const deep = look.wheel === 4;
-      const width = R * (deep ? 0.27 : 0.09);
+      if (photo) {
+        // Only the tyre's bead, and a glint that stays put while the wheel turns under it.
+        ring(ctx, R * 1.04 + 0.4, 0.9, '#060608');
+        ctx.beginPath(); ctx.arc(0, 0, R * 0.98, Math.PI * 1.08, Math.PI * 1.42);
+        ctx.lineWidth = R * 0.07; ctx.strokeStyle = 'rgba(255,255,255,.12)'; ctx.stroke();
+        return;
+      }
+      const deep = style === 4;
+      const width = R * lipWidth(style, colours);
+      const lip = colours.lip || look.rim;
       ring(ctx, R - width / 2, width, linear(ctx, -R, -R, R, R, deep
-        ? [[0, '#ffffff'], [0.3, '#8d96a6'], [0.5, '#f4f6fb'], [0.72, '#5b6270'], [1, '#c3cad6']]
-        : [[0, tone(look.rim, 0.75)], [0.5, look.rim], [1, tone(look.rim, -0.5)]]));
+        ? (colours.lip
+          ? [[0, tone(lip, 0.85)], [0.3, tone(lip, -0.25)], [0.5, tone(lip, 0.6)], [0.72, tone(lip, -0.45)], [1, tone(lip, 0.35)]]
+          : [[0, '#ffffff'], [0.3, '#8d96a6'], [0.5, '#f4f6fb'], [0.72, '#5b6270'], [1, '#c3cad6']])
+        : [[0, tone(lip, 0.75)], [0.5, lip], [1, tone(lip, -0.5)]]));
       ring(ctx, R - width, R * 0.028, 'rgba(0,0,0,.6)');
       ring(ctx, R + 0.6, 1.3, linear(ctx, -R, -R, R, R, [[0, '#f4f7fd'], [0.45, '#6a7180'], [1, '#2c3039']]));
       ring(ctx, R + 1.6, 0.8, '#060608');
@@ -948,11 +1023,13 @@
       ctx.lineWidth = width * 0.5; ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.stroke();
     });
 
-    const blur = canvas(size, size);
-    const bx = blur.getContext('2d');
-    bx.translate(size / 2, size / 2);
-    bx.globalAlpha = 0.14;
-    for (let i = 0; i < 16; i++) { bx.rotate(0.09); bx.drawImage(face, -size / 2, -size / 2); }
+    const blur = canvas(still ? 1 : size, still ? 1 : size);
+    if (!still) {
+      const bx = blur.getContext('2d');
+      bx.translate(size / 2, size / 2);
+      bx.globalAlpha = 0.14;
+      for (let i = 0; i < 16; i++) { bx.rotate(0.09); bx.drawImage(face, -size / 2, -size / 2); }
+    }
     return { base, face, shade, rim, blur, size, px: size * size * 5 };
   }
 
@@ -965,16 +1042,19 @@
       // Older saves stored the splitter and diffuser as on/off.
       wing: Number.isInteger(build.wing) ? build.wing : -1, lip: +build.lip || 0, skirt: !!build.skirt, diffuser: +build.diffuser || 0, carbon: !!build.carbon,
       widebody: !!build.widebody, front: build.front || 0, rear: build.rear || 0, hood: build.hood || 0, roof: build.roof || 0, tips: build.tips || 0,
-      wheel: build.wheel >= 0 ? build.wheel : geo.stockWheel || 0, rim: build.rim || geo.stockRim || '#d0d4dc', rimSize: build.rimSize >= 0 ? build.rimSize : geo.stockSize === undefined ? 1 : geo.stockSize,
-      caliper: build.caliper || '#d8202c', xenon: build.xenon || '', glow: build.glow || '',
+      photoKit: build.photoKit || 0,
+      factoryWheel: !(build.wheel >= 0), wheel: build.wheel >= 0 ? build.wheel : geo.stockWheel || 0,
+      // Colours are kept per rim design, -1 being the one the car came with.
+      rimPaint: (build.rimPaint && build.rimPaint[build.wheel >= 0 ? build.wheel : -1]) || null, rim: build.rim || geo.stockRim || '#d0d4dc', rimSize: build.rimSize >= 0 ? build.rimSize : geo.stockSize === undefined ? 1 : geo.stockSize,
+      caliper: build.caliper || '#d8202c', caliperOwn: build.caliper || '', xenon: build.xenon || '', glow: build.glow || '',
       // A fitted roots or twin-screw blower sticks out; a centrifugal one hides under the bonnet.
       charger: p.induction === 5 && p.blower !== 3, exhaust: p.exhaust || 0, intercooler: p.intercooler || 0, nitrous: p.nitrous || 0,
       drop: (p.susp || 0) * 1.3 + (build.ride || 0) * 2.2,
     };
   }
 
-  const bodyKey = (id, l, k) => ['b', id, l.paint, l.finish, l.tint, l.decal, l.decalColor, l.wing, l.lip, l.skirt, l.diffuser, l.carbon, l.widebody, l.front, l.rear, l.hood, l.roof, l.tips, l.xenon, l.charger, l.exhaust, l.intercooler > 0, l.nitrous > 0, k].join();
-  const wheelFor = (r, look, k) => remember(['w', r, look.wheel, look.rim, look.rimSize, look.caliper, k].join(), () => makeWheel(r, look, k));
+  const bodyKey = (id, l, k) => ['b', id, l.paint, l.finish, l.tint, l.decal, l.decalColor, l.wing, l.lip, l.skirt, l.diffuser, l.carbon, l.widebody, l.front, l.rear, l.hood, l.roof, l.tips, l.xenon, l.charger, l.exhaust, l.intercooler > 0, l.nitrous > 0, l.photoKit, k].join();
+  const wheelFor = (r, look, k) => remember(['w', r, look.wheel, look.rim, look.rimSize, look.caliper, G.RIMS.key(look.rimPaint), G.RIMS.ready(), k].join(), () => makeWheel(r, look, k));
 
   function drawWheel(ctx, wheel, x, y, w, spin, blur) {
     ctx.save();
@@ -1002,7 +1082,7 @@
    *    spin = wheel angle, speed (m/s), pitch (rad, + lifts the nose), brake, night, shadow
    */
   // How far a lowered car sits down, and the point its body tips about.
-  const stance = (geo, s, look, o) => ({ drop: Math.min(look.drop, 9) * o.s, px: o.x + ((s.front + s.rear) / 2) * o.s, py: o.ground - geo.r * o.s });
+  const stance = (geo, s, look, o) => ({ drop: G.PHOTO.sag(geo, look) * o.s, px: o.x + ((s.front + s.rear) / 2) * o.s, py: o.ground - geo.r * o.s });
 
   // Where the mouths of the exhaust are on screen for a car drawn with these same options,
   // lowered and tipped with its body.
@@ -1023,9 +1103,10 @@
     const res = Math.abs(ctx.getTransform().a) || 1;
     const k = Math.round(o.s * res * 100) / 100;
     // Lighting is costed per pixel, so very large cars are shaded a little coarser and scaled up.
-    const bk = Math.min(k, 2.5);
+    // A picture only costs its size, so it stays sharp up to its own resolution.
+    const photo = G.PHOTO.ready(geo);
+    const bk = Math.min(k, photo ? G.PHOTO.ppc(geo) : 2.5);
     const body = remember(bodyKey(build.carId, look, bk), () => makeBody(geo, look, bk));
-    const wheel = wheelFor(geo.r, look, k);
     const sc = o.s, x = o.x, g = o.ground;
     const X = (cm) => x + cm * sc, Y = (cm) => g - cm * sc;
 
@@ -1055,17 +1136,30 @@
     // Wheel wells travel with the body.
     ctx.save();
     tilt();
-    for (const ax of [s.rear, s.front]) {
-      ctx.fillStyle = radial(ctx, X(ax), Y(geo.r), geo.r * sc * 0.7, (s.ar + 1) * sc, [[0, '#010102'], [1, '#14161c']]);
-      ctx.beginPath(); ctx.arc(X(ax), Y(geo.r), (s.ar + 0.6) * sc, Math.PI, 0); ctx.fill();
+    if (photo) G.PHOTO.wells(ctx, geo, X, Y, sc);
+    else {
+      for (const ax of [s.rear, s.front]) {
+        ctx.fillStyle = radial(ctx, X(ax), Y(geo.r), geo.r * sc * 0.7, (s.ar + 1) * sc, [[0, '#010102'], [1, '#14161c']]);
+        ctx.beginPath(); ctx.arc(X(ax), Y(geo.r), (s.ar + 0.6) * sc, Math.PI, 0); ctx.fill();
+      }
     }
     ctx.restore();
 
-    const w = wheel.size / res, blur = clamp(((o.speed || 0) - 7) / 18, 0, 1);
+    const blur = clamp(((o.speed || 0) - 7) / 18, 0, 1);
     // o.parked names a wheel that is standing still: the undriven one on a dyno.
-    for (const ax of [s.rear, s.front]) {
-      const still = o.parked === (ax === s.front ? 'front' : 'rear');
-      drawWheel(ctx, wheel, X(ax), Y(geo.r), w, still ? 0 : (o.spin || 0) % TAU, still ? 0 : blur);
+    for (const axle of ['rear', 'front']) {
+      const still = o.parked === axle;
+      const turn = still ? 0 : (o.spin || 0) % TAU, haze = still ? 0 : blur;
+      if (!photo) {
+        const wheel = wheelFor(geo.r, look, k);
+        drawWheel(ctx, wheel, X(s[axle]), Y(geo.r), wheel.size / res, turn, haze);
+      } else if (G.PHOTO.stockWheels(geo, look)) {
+        const own = G.PHOTO.wheel(geo, axle, look, k);
+        drawWheel(ctx, own.set, X(own.x), Y(own.y), own.size * sc, turn, haze);
+      } else {
+        const at = G.PHOTO.tyre(geo, axle), wheel = wheelFor(at.r, look, k);
+        drawWheel(ctx, wheel, X(at.x), Y(at.y), wheel.size / res, turn, haze);
+      }
     }
 
     ctx.save();
@@ -1095,21 +1189,36 @@
     const ctx = el.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const geo = G.GEO[build.carId];
-    const s = Math.min(w / (geo.L + 44), h / (geo.H + 46));
-    drawCar(ctx, build, { x: (w - geo.L * s) / 2, ground: h - 9 * s, s, spin: 0.3 });
+    // Room for whatever a kit hangs out past the margin behind the tail.
+    const over = Math.max(0, G.PHOTO.overhang(geo, lookOf(build)) - 22);
+    const s = Math.min(w / (geo.L + 44 + over), h / (geo.H + 46));
+    drawCar(ctx, build, { x: (w - (geo.L - over) * s) / 2, ground: h - 9 * s, s, spin: 0.3 });
   }
 
-  // One stationary wheel for the style menu.
-  function wheelIcon(ctx, x, y, r, build) {
+  // One stationary wheel for the menus. fresh: painted for this call alone, for a picker that changes
+  // colour many times a second and would otherwise crowd everything else out of the sprite store.
+  function wheelIcon(ctx, x, y, r, build, fresh) {
     const res = Math.abs(ctx.getTransform().a) || 1;
-    const wheel = wheelFor(r, lookOf(build), res);
-    drawWheel(ctx, wheel, x, y, wheel.size / res, 0.3, 0);
+    const geo = G.GEO[build.carId], look = lookOf(build);
+    let set, size;
+    if (G.PHOTO.ready(geo) && G.PHOTO.stockWheels(geo, look)) {
+      const per = r / G.PHOTO.tyre(geo, 'rear').r; // logical px per cm for a tyre of radius r
+      const own = G.PHOTO.wheel(geo, 'rear', look, per * res, fresh);
+      set = own.set;
+      size = own.size * per;
+    } else {
+      set = fresh ? makeWheel(r, look, res, true) : wheelFor(r, look, res);
+      size = set.size / res;
+    }
+    drawWheel(ctx, set, x, y, size, 0.3, 0);
+    // iOS is slow to free canvases, and a dragged colour picker makes a new set every frame.
+    if (fresh) for (const layer of [set.base, set.face, set.shade, set.rim, set.blur]) layer.width = 0;
   }
 
   // The painting steps one at a time, so the parts exporter can lay each on its own sheet.
   const steps = {
-    body: makeBody, kit: kitKit, hood: paintHoodGear, skirt: paintSkirt,
+    body: makeBody, kit: kitKit, hood: paintHoodGear, skirt: paintSkirt, decal: paintDecal,
     wing: (ctx, geo, look, id) => (id >= WINGS.length ? KITS.wing(kitKit(ctx, geo, shape(geo), look), id) : paintWing(ctx, geo, look, id < 0 ? geo.wing : WINGS[id])),
   };
-  G.RENDER = { drawCar, exhaust, preview, wheelIcon, lookOf, shape, tone, canvas, linear, radial, steps, clear: () => { cache.clear(); cached = 0; } };
+  G.RENDER = { drawCar, exhaust, preview, wheelIcon, lookOf, shape, tone, canvas, linear, radial, weave, remember, steps, clear: () => { cache.clear(); cached = 0; } };
 })(window.G = window.G || {});

@@ -188,7 +188,8 @@
     look(save, table, car, o) {
       const list = [];
       for (const [key, look] of Object.entries(o.looks)) {
-        if (key === 'decalColor') continue;
+        // Photo kits are bought in the garage: they only go on one car.
+        if (key === 'decalColor' || key === 'photoKit') continue;
         for (const it of look.items) if (it.price > 0 && it.price <= table.look && !car.looks.includes(key + ':' + it.v) && !(key === 'paint' && it.v === DATA.CAR[car.build.carId].color)) list.push({ key, it, label: look.label });
       }
       if (!list.length) return null;

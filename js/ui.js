@@ -1,7 +1,7 @@
 (function (G) {
   'use strict';
   const { DATA, PHYS, AUDIO, RACE, RENDER, SCENE, GAUGES, ENGINEVIEW, DYNO, GARAGE, CREDITS, BENCH, CONTROLS, ICONS } = G;
-  const { CAREER, CATALOG, KIT, SHOP, DRAGFIT, CRATES, RACEMENU, RESULTS, SHOPSCENE, TUTOR, KITS } = G;
+  const { CAREER, CATALOG, KIT, SHOP, DRAGFIT, CRATES, RACEMENU, RESULTS, SHOPSCENE, TUTOR, KITS, RIMS, RIMEDIT } = G;
   const { money, btn, seg, badge, classOfBuild } = KIT;
   const { TYPE_NAME, BLOWER_NAME, choices, nextBuild, label, chips } = CATALOG;
   const { canvas, linear, radial } = RENDER;
@@ -16,7 +16,7 @@
   const UI = (G.UI = { width: 844, scale: 1, rotated: false });
 
   // ---------- catalogue of looks ----------
-  const PAINTS = ['#e01010', '#ff5a1f', '#f2c200', '#9ad014', '#10a060', '#14b8c8', '#1c50c8', '#14307a', '#7a1fa0', '#e850a0', '#7d1022', '#f4f4ee', '#aeb5c2', '#5b626e', '#181820', '#b8935a'];
+  const PAINTS = ['#e01010', '#ff5a1f', '#f2c200', '#9ad014', '#10a060', '#14b8c8', '#1c50c8', '#14307a', '#7a1fa0', '#e850a0', '#7d1022', '#f4f4ee', '#aeb5c2', '#5b626e', '#181820', '#b8935a', '#f55a06'];
   const RIM_COLORS = ['', '#d0d4dc', '#f8f8f8', '#2a2c33', '#565c68', '#c9a13b', '#c87840', '#e0262e', '#2f7bff', '#2ee67a'];
   const CALIPERS = ['#d8202c', '#f2c200', '#2f7bff', '#2ee67a', '#ff5a1f', '#14151a', '#e8ecf4'];
   const DECAL_COLORS = ['#f4f6fa', '#101116', '#e0262e', '#ff8a1f', '#f2c200', '#2ee67a', '#2f7bff', '#e850a0'];
@@ -31,7 +31,7 @@
   const LOOKS = {
     paint: Object.assign({ label: 'Color' }, colors(PAINTS, 500)),
     finish: Object.assign({ label: 'Finish' }, names([['gloss', 'Gloss', 0], ['metallic', 'Metallic', 800], ['matte', 'Matte', 1200], ['pearl', 'Pearl', 2000], ['chrome', 'Chrome', 5000]])),
-    wheel: Object.assign({ label: 'Wheels', wheels: true }, names([[-1, 'Stock', 0], [0, 'Five Star', 900], [1, 'Six Spoke', 900], [2, 'Mesh', 1400], [3, 'Split Five', 1500], [4, 'Deep Dish', 1800], [5, 'Aero', 1200], [6, 'Ten Spoke', 1600], [7, 'Drag', 2500], [8, 'Seven', 1300], [9, 'Y-Spoke', 2200], [10, 'Fine Mesh', 2600], [11, 'Turbofan', 2000], [12, 'Muscle', 1100], [13, 'Twin Six', 1700], ...KITS.RIMS])),
+    wheel: Object.assign({ label: 'Wheels', wheels: true }, names([[-1, 'Stock', 0], ...RIMS.LIST.map(([name, cost], i) => [RIMS.FIRST + i, name, cost]), [0, 'Five Star', 900], [1, 'Six Spoke', 900], [2, 'Mesh', 1400], [3, 'Split Five', 1500], [4, 'Deep Dish', 1800], [5, 'Aero', 1200], [6, 'Ten Spoke', 1600], [7, 'Drag', 2500], [8, 'Seven', 1300], [9, 'Y-Spoke', 2200], [10, 'Fine Mesh', 2600], [11, 'Turbofan', 2000], [12, 'Muscle', 1100], [13, 'Twin Six', 1700], ...KITS.RIMS])),
     rim: Object.assign({ label: 'Rim color' }, colors(RIM_COLORS, 300)),
     rimSize: Object.assign({ label: 'Rim size' }, names([[-1, 'Stock', 0], [0, '17 in', 400], [1, '18 in', 600], [2, '19 in', 900]])),
     caliper: Object.assign({ label: 'Calipers' }, colors(CALIPERS, 200)),
@@ -52,13 +52,22 @@
     xenon: Object.assign({ label: 'Headlights' }, colors(XENONS, 400)),
     tint: Object.assign({ label: 'Window tint' }, names([[0, 'Clear', 0], [1, 'Smoke', 300], [2, 'Limo', 500]])),
     ride: Object.assign({ label: 'Ride height' }, names([[0, 'Stock', 0], [1, 'Lowered', 500], [2, 'Slammed', 900], [3, 'Dumped', 1400]])),
+    photoKit: Object.assign({ label: 'Body kit' }, numbered([{ name: 'None', price: 0 }, ...G.PHOTO.kits('aventador')])),
   };
+  // A photo kit is a whole set of body parts: fitting one takes the bolt-on ones off, and the other way round.
+  const BOLT_ON = ['front', 'rear', 'lip', 'diffuser', 'skirt', 'widebody', 'wing'];
+  function wear(build, changes) {
+    Object.assign(build, changes);
+    if (changes.photoKit) for (const k of BOLT_ON) build[k] = LOOKS[k].items[0].v;
+    else if (BOLT_ON.some((k) => k in changes && changes[k] !== LOOKS[k].items[0].v)) build.photoKit = 0;
+    return build;
+  }
   const STYLE_TABS = [
     ['paint', 'Paint', ['paint', 'finish']],
     ['kits', 'Kits', []],
     ['bumpers', 'Bumpers', ['front', 'rear', 'lip', 'diffuser']],
     ['aero', 'Body', ['wing', 'hood', 'roof', 'tips', 'skirt', 'widebody', 'carbon']],
-    ['wheels', 'Wheels', ['wheel', 'rim', 'rimSize', 'caliper']],
+    ['wheels', 'Wheels', ['wheel', 'rimSize']],
     ['vinyl', 'Vinyls', ['decal', 'decalColor']],
     ['lights', 'Lights', ['glow', 'xenon', 'tint']],
     ['stance', 'Stance', ['ride']],
@@ -84,7 +93,7 @@
   const NAV = [['garage', 'Garage'], ['dealer', 'Dealer'], ['shop', 'Shop'], ['bench', 'Engine'], ['build', 'Workshop'], ['tune', 'Tuning'], ['dyno', 'Dyno'], ['paint', 'Style'], ['race', 'Race']];
 
   // ---------- state ----------
-  const fresh = () => ({ v: 2, ts: 0, cash: START_CASH, xp: 0, crateXp: 0, crates: { street: 1, pro: 0, legend: 0 }, cup: null, trophies: [], cars: [], current: null, beaten: [], pinks: [], units: 'kmh', box: 'auto', volume: 0.8, scene: 'strip', traffic: 'light', best: {}, top: 0, sprint: { kmh: 0, mph: 0 }, cruiseBest: 0, tut: 0 });
+  const fresh = () => ({ v: 2, ts: 0, cash: START_CASH, xp: 0, crateXp: 0, crates: { street: 1, pro: 0, legend: 0 }, cup: null, trophies: [], cars: [], current: null, beaten: [], pinks: [], units: 'kmh', box: 'auto', volume: 0.8, scene: 'strip', traffic: 'light', best: {}, top: 0, sprint: { kmh: 0, mph: 0 }, cruiseBest: 0, tut: 0, art: 1 });
   let save = fresh();
   let view = { screen: 'garage', tab: 'induction', peek: false, styleTab: 'paint', meters: 402, kind: 'drag', cls: null, shop: { cat: 'floor', part: null, level: null }, menu: null, crate: null, result: null, confirm: null, settings: false, credits: false, cars: false, dealer: null, tuneTab: 'engine', look: {}, swapPage: 0, trial: null, last: null };
   let cloudDoc = null, cloudReady = false, writing = false, dirty = false, idleSound = null;
@@ -134,10 +143,16 @@
     if (src.finish === undefined && b.rim === '#d0d4dc') b.rim = '';
     b.finish = LOOKS.finish.items.some((i) => i.v === src.finish) ? src.finish : 'gloss';
     b.wing = num(src.wing, -1, 12, -1) | 0;
-    b.wheel = num(src.wheel, -1, 23, -1) | 0;
+    b.wheel = num(src.wheel, -1, RIMS.FIRST + RIMS.LIST.length - 1, -1) | 0;
+    // Part colours, kept for each rim design that has been painted.
+    for (const [id, from] of Object.entries(src.rimPaint || {})) {
+      const job = Object.fromEntries(RIMS.PARTS.map(([part]) => [part, from && from[part]]).filter(([, hex]) => HEX.test(hex)));
+      if (+id >= -1 && +id < RIMS.FIRST + RIMS.LIST.length && Object.keys(job).length) b.rimPaint = Object.assign(b.rimPaint || {}, { [+id]: job });
+    }
     // Splitter and diffuser were on/off before there was a choice of them.
     for (const k of ['front', 'rear', 'lip', 'diffuser', 'hood', 'roof', 'tips']) b[k] = num(+src[k], 0, 10, 0) | 0;
     b.rimSize = num(src.rimSize, -1, 2, -1) | 0;
+    b.photoKit = num(src.photoKit, 0, G.PHOTO.kits(src.carId).length, 0) | 0;
     b.tint = num(src.tint, 0, 2, 0) | 0;
     b.ride = num(src.ride, 0, 3, 0) | 0;
     b.decal = num(src.decal, 0, 7, src.stripe ? 1 : 0) | 0;
@@ -162,6 +177,8 @@
     out.xp = num(s.xp, 0, 1e9, 0);
     const cars = Array.isArray(s.cars) ? s.cars : [];
     out.cars = (s.v >= 2 ? cars : cars.map(upgradeCar)).map(cleanCar).filter(Boolean);
+    // The Aventador's factory colour changed with its new picture: one still wearing the old lime takes it.
+    if (!s.art) out.cars.forEach((c) => { if (c.build.carId === 'aventador' && c.build.paint === '#9ad014') c.build.paint = DATA.CAR.aventador.color; });
     out.current = out.cars.some((c) => c.uid === s.current) ? s.current : out.cars[0] ? out.cars[0].uid : null;
     out.beaten = (Array.isArray(s.beaten) ? s.beaten : []).filter((id) => DATA.RIVAL[id]);
     out.units = s.units === 'mph' ? 'mph' : 'kmh';
@@ -435,20 +452,33 @@
     const it = lookItem(key, v);
     return sum + (ownsLook(car, key, it) ? 0 : CAREER.lookPrice(it.price, car.build.carId));
   }, 0);
-  const wears = (build, kit) => Object.entries(kit.look).every(([key, v]) => (build[key] === undefined ? LOOKS[key].items[0].v : build[key]) === v);
+  const wears = (build, kit) => !build.photoKit && Object.entries(kit.look).every(([key, v]) => (build[key] === undefined ? LOOKS[key].items[0].v : build[key]) === v);
 
   function trialBuild(car) {
     const t = view.screen === 'paint' && view.trial;
     if (!t) return car.build;
-    return Object.assign({}, car.build, t.kit === undefined ? { [t.key]: LOOKS[t.key].items[t.i].v } : KIT_CARDS[t.kit].look);
+    return wear(Object.assign({}, car.build), t.kit === undefined ? { [t.key]: LOOKS[t.key].items[t.i].v } : fullKit(KIT_CARDS[t.kit]));
+  }
+  // One of the ten full kits, or the factory body: either takes a photo kit off.
+  const fullKit = (kit) => Object.assign({ photoKit: 0 }, kit.look);
+  // Puts changes on the car in use, and says so if that took its photo kit off.
+  function refit(car, changes) {
+    const had = car.build.photoKit;
+    wear(car.build, changes);
+    if (had && !car.build.photoKit) toast(LOOKS.photoKit.items[had].name + ' kit taken off');
   }
 
   function kitCards(car, shown) {
-    const cards = KIT_CARDS.map((kit, i) => {
-      const cost = kitCost(car, kit);
-      return `<button class="tile part ${wears(shown, kit) ? 'on' : ''}" data-act="kit" data-id="${i}"><canvas data-kit="${i}"></canvas><span>${kit.name}</span>${cost ? `<em>${money(cost)}</em>` : '<em class="have">Owned</em>'}</button>`;
-    }).join('');
-    return pages('kits', 'looks kits', 'lookrow', cards);
+    const tile = (on, attr, picture, name, cost) => `<button class="tile part ${on ? 'on' : ''}" ${attr}><canvas ${picture}></canvas><span>${name}</span>${cost ? `<em>${money(cost)}</em>` : '<em class="have">Owned</em>'}</button>`;
+    const cards = KIT_CARDS.map((kit, i) => tile(wears(shown, kit), `data-act="kit" data-id="${i}"`, `data-kit="${i}"`, kit.name, kitCost(car, kit)));
+    // The car's own photo kits come right after the factory body.
+    const photo = G.PHOTO.kits(car.build.carId).map((_, i) => {
+      const it = LOOKS.photoKit.items[i + 1];
+      return tile(shown.photoKit === it.v, `data-act="look" data-id="photoKit" data-n="${it.v}"`, `data-photokit="${it.v}"`, it.name,
+        ownsLook(car, 'photoKit', it) ? 0 : CAREER.lookPrice(it.price, car.build.carId));
+    });
+    cards.splice(1, 0, ...photo);
+    return pages('kits', 'looks kits', 'lookrow', cards.join(''));
   }
 
   function lookTiles(car, shown, key) {
@@ -491,7 +521,8 @@
     const c = cv.getContext('2d');
     c.setTransform(res, 0, 0, res, 0, 0);
     const geo = G.GEO[build.carId];
-    const [x0, x1, y0, y1] = key ? KITS.frame(geo, RENDER.shape(geo), key, build[key]) : [-30, geo.L + 30, -4, geo.H + 36];
+    const back = Math.max(30, G.PHOTO.overhang(geo, RENDER.lookOf(build)) + 6);
+    const [x0, x1, y0, y1] = key ? KITS.frame(geo, RENDER.shape(geo), key, build[key]) : [-back, geo.L + 30, -4, geo.H + 36];
     const s = Math.min(w / (x1 - x0), h / (y1 - y0));
     RENDER.drawCar(c, build, { x: w / 2 - ((x0 + x1) / 2) * s, ground: h / 2 + ((y0 + y1) / 2) * s, s, spin: 0.3, shadow: !key });
   }
@@ -687,10 +718,15 @@
     paint() {
       const car = current();
       if (!car) return needCar();
+      if (view.rimEdit) {
+        const id = view.rimEdit.wheel, name = id < 0 ? 'Factory wheel' : LOOKS.wheel.items.find((it) => it.v === id).name;
+        return RIMEDIT.html(view.rimEdit, { name, wallet: wallet() });
+      }
       const tab = STYLE_TABS.find((t) => t[0] === view.styleTab) || STYLE_TABS[0];
       const shown = trialBuild(car);
       const slot = tab[2].includes(view.look[tab[0]]) ? view.look[tab[0]] : tab[2][0];
-      const slots = tab[2].length > 1 ? `<div class="chips-row">${tab[2].map((key) => `<button class="${key === slot ? 'on' : ''}" data-act="lookslot" data-id="${key}">${LOOKS[key].label}</button>`).join('')}</div>` : '';
+      const paintRim = tab[0] === 'wheels' ? '<button class="paintrim" data-act="rimedit">Paint rim</button>' : '';
+      const slots = tab[2].length > 1 ? `<div class="chips-row">${tab[2].map((key) => `<button class="${key === slot ? 'on' : ''}" data-act="lookslot" data-id="${key}">${LOOKS[key].label}</button>`).join('')}${paintRim}</div>` : '';
       const groups = tab[0] === 'kits' ? kitCards(car, shown) : lookTiles(car, shown, slot);
       let buy = '';
       if (view.trial) {
@@ -1074,9 +1110,10 @@
     });
     root.querySelectorAll('canvas[data-part]').forEach((cv) => {
       const [key, v] = cv.dataset.part.split(':');
-      later(() => shot(cv, Object.assign({}, car.build, { [key]: +v }), key));
+      later(() => shot(cv, wear(Object.assign({}, car.build), { [key]: +v }), key));
     });
-    root.querySelectorAll('canvas[data-kit]').forEach((cv) => later(() => shot(cv, Object.assign({}, car.build, KIT_CARDS[+cv.dataset.kit].look), null)));
+    root.querySelectorAll('canvas[data-kit]').forEach((cv) => later(() => shot(cv, wear(Object.assign({}, car.build), fullKit(KIT_CARDS[+cv.dataset.kit])), null)));
+    root.querySelectorAll('canvas[data-photokit]').forEach((cv) => later(() => shot(cv, wear(Object.assign({}, car.build), { photoKit: +cv.dataset.photokit }), null)));
     root.querySelectorAll('canvas[data-engine]').forEach((cv) => {
       const { c, w, h } = sized(cv);
       ENGINEVIEW.still(c, 0, 0, w, h, Object.assign(PHYS.newBuild(car.build.carId), { engineId: cv.dataset.engine }), true);
@@ -1091,6 +1128,8 @@
     drawDyno();
     if ($('popcar') && !revver.raf) drawPopCar(0, PHYS.makeSpec(car.build), 'classic');
   }
+
+  let stopRim = null; // the rim paint screen's clean-up
 
   // ---------- crates ----------
   let stopCrate = null;
@@ -1117,7 +1156,10 @@
     stopCrate = null;
     if (stopTill) stopTill();
     stopTill = null;
+    if (stopRim) stopRim();
+    stopRim = null;
     const root = $('screen');
+    const painting = view.screen === 'paint' && !!view.rimEdit && !!current();
     const scroll = {};
     root.querySelectorAll('.scroll').forEach((e) => { scroll[e.dataset.key] = [e.scrollLeft, e.scrollTop]; });
     const sig = [view.screen, view.styleTab, view.kind, view.cls].join();
@@ -1128,9 +1170,9 @@
     const level = CAREER.levelOf(save.xp);
     const waiting = CAREER.crateCount(save);
     const crateBtn = `<button class="helpbtn" data-act="help" aria-label="Ask Manny">?</button><button class="cratebtn ${waiting ? 'ready' : ''}" data-act="nav" data-id="crates" aria-label="Crates">${ICON.crate}<b>${waiting}</b></button>`;
-    const rail = result ? '' : `<nav class="rail"><div class="logo">R<i></i></div>${NAV.map(([id, n]) => `<button class="${view.screen === id ? 'on' : ''}" data-act="nav" data-id="${id}">${ICON[id]}<span>${n}</span></button>`).join('')}</nav>`;
+    const rail = result || painting ? '' : `<nav class="rail"><div class="logo">R<i></i></div>${NAV.map(([id, n]) => `<button class="${view.screen === id ? 'on' : ''}" data-act="nav" data-id="${id}">${ICON[id]}<span>${n}</span></button>`).join('')}</nav>`;
     // The engine room uses the whole height.
-    let top = result || view.screen === 'bench' ? '' : `<header class="top"><h1>${view.screen === 'crates' ? 'Crates' : NAV.find((n) => n[0] === view.screen)[1]}</h1>
+    let top = result || painting || view.screen === 'bench' ? '' : `<header class="top"><h1>${view.screen === 'crates' ? 'Crates' : NAV.find((n) => n[0] === view.screen)[1]}</h1>
       <div class="xp"><span>LVL ${level}</span><i><b style="width:${pct((save.xp - CAREER.xpAt(level)) / (CAREER.xpAt(level + 1) - CAREER.xpAt(level)))}%"></b></i></div>
       ${crateBtn}<div class="cash">${wallet()}</div></header>`;
     if (view.screen === 'build' && current()) {
@@ -1138,7 +1180,8 @@
       top = `<header class="top build"><h1>Workshop<small>${spec.eng.name}</small></h1><span class="tag good">${spec.hp} HP now</span><span class="tag">Safe ${spec.safeRedline.toLocaleString('en-US')} rpm</span>
         <button class="btn peek ${view.peek ? 'primary' : ''}" data-act="peek">${ICON.eye} ${view.peek ? 'Parts' : 'Peek'}</button>${crateBtn}<div class="cash">${wallet()}</div></header>`;
     }
-    root.innerHTML = `${rail}<main class="page p-${view.screen} ${changed ? 'enter' : ''}">${top}<section class="content">${screens[view.screen]()}</section></main>`;
+    root.innerHTML = `${rail}<main class="page p-${view.screen} ${painting ? 'p-rim' : ''} ${changed ? 'enter' : ''}">${top}<section class="content">${screens[view.screen]()}</section></main>`;
+    if (painting) stopRim = RIMEDIT.mount(root, view.rimEdit, { car: current(), zoom: UI.scale, money });
 
     root.querySelectorAll('.scroll').forEach((e) => {
       const kept = scroll[e.dataset.key];
@@ -1302,7 +1345,7 @@
     noop() {},
     help: () => { TUTOR.ask(); },
     tutorial: () => { view.settings = false; view.screen = 'garage'; TUTOR.start(); },
-    nav: (id) => { stopRev(); if (id !== 'bench') room = null; view.screen = id; view.bet = null; view.trial = null; view.cars = false; view.settings = false; view.credits = false; view.peek = false; view.menu = null; view.crate = null; view.cls = null; if (id === 'shop') { view.shop = { cat: 'floor', dept: null, part: null, level: null }; view.spoke = performance.now(); } },
+    nav: (id) => { stopRev(); if (id !== 'bench') room = null; view.screen = id; view.bet = null; view.trial = null; view.cars = false; view.settings = false; view.credits = false; view.peek = false; view.menu = null; view.crate = null; view.cls = null; view.rimEdit = null; if (id === 'shop') { view.shop = { cat: 'floor', dept: null, part: null, level: null }; view.spoke = performance.now(); } },
     tab: (id) => { view.tab = id; view.peek = false; },
     // The workshop's mini menu.
     menu: (id, n) => { view.menu = { id, n }; AUDIO.sfx.click(); },
@@ -1375,7 +1418,16 @@
       const p = view.crate.prize;
       view.crate = null;
       if (p.kind === 'car') { save.current = p.uid; view.screen = 'garage'; persist(); }
-      else if (p.kind === 'look') view.screen = 'paint';
+      else if (p.kind === 'look') {
+        view.screen = 'paint';
+        // Wheel colours go on in the paint screen; open it with the prize already tried on.
+        if (p.key === 'rim' || p.key === 'caliper') {
+          view.styleTab = 'wheels';
+          view.rimEdit = RIMEDIT.draft(current().build);
+          view.rimEdit.part = p.key === 'rim' ? 'spoke' : 'caliper';
+          RIMEDIT.choose(view.rimEdit, p.v);
+        }
+      }
       else { view.screen = 'build'; view.tab = p.kind === 'engine' ? 'swap' : p.id; view.peek = false; }
     },
     // Class ladders and cups.
@@ -1408,6 +1460,21 @@
     cupnext: () => { view.screen = 'race'; view.kind = 'cup'; view.cls = view.result.cup.cls; },
     peek: () => { view.peek = !view.peek; },
     styletab: (id) => { view.styleTab = id; view.trial = null; },
+    // The rim paint screen.
+    rimedit: () => { view.trial = null; view.rimEdit = RIMEDIT.draft(current().build); AUDIO.sfx.click(); },
+    rimclose: () => { view.rimEdit = null; AUDIO.sfx.click(); },
+    rimpart: (id) => { view.rimEdit.part = id; AUDIO.sfx.click(); },
+    rimcolor: (hex) => { RIMEDIT.choose(view.rimEdit, hex); AUDIO.sfx.click(); },
+    rimoriginal: () => { RIMEDIT.choose(view.rimEdit, ''); AUDIO.sfx.click(); },
+    rimreset: () => { RIMEDIT.reset(view.rimEdit); AUDIO.sfx.click(); },
+    rimsave: () => {
+      const car = current(), d = view.rimEdit;
+      if (!RIMEDIT.changed(car, d) || !pay(RIMEDIT.price(car, d))) return;
+      RIMEDIT.keep(car, d);
+      view.rimEdit = null;
+      persist();
+      toast('Rim colours saved');
+    },
     lookslot: (id) => { view.look[view.styleTab] = id; view.trial = null; AUDIO.sfx.click(); },
     kind: (id) => { view.kind = id; view.bet = null; view.cls = null; },
     box: (id) => { save.box = id; persist(); },
@@ -1503,7 +1570,7 @@
       AUDIO.sfx.click();
       if (ownsLook(car, key, it)) {
         view.trial = null;
-        car.build[key] = it.v;
+        refit(car, { [key]: it.v });
         persist();
       } else view.trial = { key, i: +n };
     },
@@ -1512,7 +1579,7 @@
       AUDIO.sfx.click();
       if (kitCost(car, kit)) { view.trial = { kit: +id }; return; }
       view.trial = null;
-      Object.assign(car.build, kit.look);
+      refit(car, fullKit(kit));
       persist();
     },
     buylook: () => {
@@ -1521,14 +1588,12 @@
         const it = LOOKS[trial.key].items[trial.i];
         if (!pay(CAREER.lookPrice(it.price, car.build.carId))) return;
         car.looks.push(trial.key + ':' + it.v);
-        car.build[trial.key] = it.v;
+        refit(car, { [trial.key]: it.v });
       } else {
         const kit = KIT_CARDS[trial.kit];
         if (!pay(kitCost(car, kit))) return;
-        for (const [key, v] of Object.entries(kit.look)) {
-          if (!ownsLook(car, key, lookItem(key, v))) car.looks.push(key + ':' + v);
-          car.build[key] = v;
-        }
+        for (const [key, v] of Object.entries(kit.look)) if (!ownsLook(car, key, lookItem(key, v))) car.looks.push(key + ':' + v);
+        refit(car, fullKit(kit));
       }
       view.trial = null;
       persist();
@@ -1714,9 +1779,15 @@
       actions.code();
       render();
     });
-    // Canvas text needs the fonts before the first paint.
+    // Canvas text needs the fonts before the first paint, and the Aventador its picture.
     const fonts = ['600 16px "Saira Condensed"', '700 16px "Saira Condensed"', '800 16px "Saira Condensed"', '500 12px "Saira"', '700 12px "Saira"'];
-    await Promise.race([Promise.all(fonts.map((f) => document.fonts.load(f))).catch((e) => console.warn('fonts unavailable', e)), new Promise((res) => setTimeout(res, 2500))]);
+    const picture = G.PHOTO.load();
+    await Promise.race([Promise.all([...fonts.map((f) => document.fonts.load(f)), picture]).catch((e) => console.warn('fonts unavailable', e)), new Promise((res) => setTimeout(res, 2500))]);
+    // On a slow phone the picture lands after the first paint: repaint what was drawn without it.
+    const repaint = () => { RENDER.clear(); if (!RACE.active && !drags.busy) render(); };
+    if (!G.PHOTO.ready(G.GEO.aventador)) picture.then(repaint);
+    G.PHOTO.loadKits().then(repaint);
+    RIMS.load().then(repaint);
     TUTOR.mount($('stage'), {
       state: () => ({ save, view, car: current(), racing: RACE.active, race: RACE.state }),
       // A save nobody has played yet is not written: it would look newer than the one in the cloud.
