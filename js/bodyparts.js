@@ -73,7 +73,7 @@
   const sheets = {}, weaves = {};
   let loading = null;
   const fetchAll = () => Promise.all([
-    ...Object.keys(index).map((car) => Promise.all([G.PHOTO.picture(`img/${car}-parts.webp`), G.PHOTO.picture(`img/${car}-parts-mask.png`)])
+    ...Object.keys(index).map((car) => Promise.all([G.PHOTO.picture(`img/${G.BODY_DATA[car].file}-parts.webp`), G.PHOTO.picture(`img/${G.BODY_DATA[car].file}-parts-mask.png`)])
       .then(([colour, mask]) => { sheets[car] = { colour, mask }; })),
     ...[[CARBON, 'carbon'], [FORGED, 'forged']].map(([m, name]) => G.PHOTO.picture(`img/weave-${name}.png`).then((img) => { weaves[m] = img; })),
   ]).catch((e) => console.warn('body parts not loaded:', e.message));

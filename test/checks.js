@@ -335,7 +335,7 @@ const OLD_SAVE = {
   await tap('[data-act=part][data-n="1"]');
   await tap('[data-act=buylook]');
   now = await saved();
-  ok(now.cash === 500000 + paid - (await cost(Math.round(15000 * 0.18))), 'old drawn parts are paid back and a kit bumper is bought once (' + now.cash + ')');
+  ok(now.cash === 500000 + paid - (await cost(Math.round(7500 * 0.18))), 'old drawn parts are paid back and a kit bumper is bought once (' + now.cash + ')');
   await tap('[data-act=material][data-n="2"]');
   ok((await saved()).cash === now.cash, 'trying carbon does not buy it');
   await tap('[data-act=buylook]');
@@ -354,6 +354,31 @@ const OLD_SAVE = {
   const mixed = await saved();
   ok(mixed.cash === kitted.cash && mixed.cars[0].build.photoKit === 0 && mixed.cars[0].build.body.front.k === 1 && mixed.cars[0].build.body.spoiler.k === 2,
     'one part swaps back for free and the rest of the kit stays on');
+
+  // The kits were redrawn in another order: an older save keeps the ones that live on and is paid back for the rest.
+  await page.evaluate(() => {
+    const car = (uid, id, photoKit, body, looks) => ({ uid, owned: {}, engines: [], engineParts: {}, looks, blown: false, dyno: {}, build: Object.assign(G.PHYS.newBuild(id), { photoKit, body }) });
+    sessionStorage.clear();
+    localStorage.setItem('redline-save-v1', JSON.stringify({ v: 2, art: 2, ts: Date.now() + 2e9, cash: 1000, tut: 'done', mia: true, current: 'k1', cars: [
+      car('k1', 'chiron', 6, {}, ['photoKit:6', 'photoKit:4', 'part:4.front', 'mat:front.2', 'mat:mirrors.2']),
+      car('k2', 'aventador', 0, { spoiler: { k: 4, m: 2 }, front: { k: 1, m: 0 } }, ['part:4.spoiler', 'part:1.front', 'mat:spoiler.2']),
+    ] }));
+  });
+  await load();
+  await nav('paint');
+  await tap('[data-act=styletab][data-id=paint]');
+  // Any purchase writes the save; reading the game's own copy needs one.
+  await tap('[data-act=styletab][data-id=kits]');
+  await tap('[data-act=kit][data-id="0"]');
+  await tap('[data-act=kit][data-id="1"]');
+  const old = await saved();
+  const back = await page.evaluate(() => { const p = G.CAREER.lookPrice; return p(5000, 'chiron') + p(1200, 'chiron') + p(900, 'aventador'); });
+  const [k1, k2] = old.cars;
+  ok(old.art === 3 && old.cash === 1000 + back, 'kits that have gone are paid back once (' + old.cash + ')');
+  ok(k1.build.photoKit === 1 && k1.looks.join() === 'photoKit:1,mat:front.2', 'a Street kit stays bought and worn (' + k1.looks + ')');
+  ok(k2.build.body.spoiler.k === 2 && k2.build.body.spoiler.m === 2 && !k2.build.body.front && k2.looks.join() === 'part:2.spoiler,mat:spoiler.2', 'a Race wing stays bought and worn (' + k2.looks + ')');
+  await load();
+  ok((await saved()).cash === old.cash, 'and only once');
 
   ok(!errors.length, 'no page errors ' + errors.join(' | '));
   await browser.close(); srv.close();

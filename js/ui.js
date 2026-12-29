@@ -44,7 +44,7 @@
     ride: Object.assign({ label: 'Ride height' }, names([[0, 'Stock', 0], [1, 'Lowered', 500], [2, 'Slammed', 900], [3, 'Dumped', 1400]])),
   };
   // The order photo kits are offered in, the same for every car that has them.
-  const KIT_ORDER = ['JDM', 'Race', 'Widebody', 'OEM+', 'Drag', 'Street'];
+  const KIT_ORDER = ['Street', 'Race', 'Widebody', 'Drag'];
   const STYLE_TABS = [
     ['paint', 'Paint', ['paint', 'finish']],
     ['kits', 'Kits', []],
@@ -75,7 +75,7 @@
   const NAV = [['garage', 'Garage'], ['dealer', 'Dealer'], ['shop', 'Shop'], ['bench', 'Engine'], ['build', 'Workshop'], ['tune', 'Tuning'], ['dyno', 'Dyno'], ['paint', 'Style'], ['race', 'Race']];
 
   // ---------- state ----------
-  const fresh = () => ({ v: 2, ts: 0, cash: START_CASH, xp: 0, crateXp: 0, crates: { street: 1, pro: 0, legend: 0 }, cup: null, trophies: [], cars: [], current: null, beaten: [], pinks: [], units: 'kmh', box: 'auto', volume: 0.8, scene: 'strip', traffic: 'light', dash: 'color', best: {}, top: 0, sprint: { kmh: 0, mph: 0 }, cruiseBest: 0, tut: 0, mia: false, art: 2 });
+  const fresh = () => ({ v: 2, ts: 0, cash: START_CASH, xp: 0, crateXp: 0, crates: { street: 1, pro: 0, legend: 0 }, cup: null, trophies: [], cars: [], current: null, beaten: [], pinks: [], units: 'kmh', box: 'auto', volume: 0.8, scene: 'strip', traffic: 'light', dash: 'color', best: {}, top: 0, sprint: { kmh: 0, mph: 0 }, cruiseBest: 0, tut: 0, mia: false, art: 3 });
   let save = fresh();
   let view = { screen: 'garage', tab: 'induction', peek: false, styleTab: 'paint', meters: 402, kind: 'drag', cls: null, shop: { cat: 'floor', part: null, level: null }, menu: null, crate: null, result: null, confirm: null, settings: false, credits: false, cars: false, dealer: null, tuneTab: 'engine', compare: 'before', look: {}, part: 'front', swapPage: 0, trial: null, last: null };
   let cloudDoc = null, cloudReady = false, writing = false, dirty = false, idleSound = null;
@@ -136,6 +136,48 @@
     }, 0);
   }
 
+  // The kits were drawn anew with art 3, in another order. One that lives on keeps its owner under its new
+  // number; what was paid for a kit, part or material that has gone goes back into the wallet.
+  const KITS_BEFORE = {
+    aventador: ['OEM+', 'Street', 'JDM', 'Race', 'Widebody', 'Drag'],
+    chiron: ['JDM', 'Race', 'Widebody', 'OEM+', 'Drag', 'Street'],
+    f458: ['JDM', 'Race', 'Widebody', 'Drag', 'Street'],
+  };
+  const KIT_PRICE = { 'OEM+': 5000, Street: 7500, JDM: 15000, Race: 18000, Widebody: 22000, Drag: 12000 };
+  function renumberKits(c) {
+    const build = c && c.build, before = build && KITS_BEFORE[build.carId];
+    if (!before || !Array.isArray(c.looks)) return { car: c, back: 0 };
+    const carId = build.carId, price = (n) => CAREER.lookPrice(Math.round(n), carId);
+    const renumber = (k) => G.PHOTO.kits(carId).findIndex((kit) => kit.name === before[k - 1]) + 1;
+    const slots = G.BODY.slotsFor(carId).map((s) => s.id);
+    let back = 0;
+    const looks = c.looks.flatMap((entry) => {
+      const [key, v] = String(entry).split(':');
+      if (key === 'photoKit' && before[v - 1]) {
+        if (renumber(v)) return ['photoKit:' + renumber(v)];
+        back += price(KIT_PRICE[before[v - 1]]);
+        return [];
+      }
+      if (key === 'part') {
+        const [k, id] = String(v).split('.'), slot = G.BODY.SLOTS.find((s) => s.id === id);
+        if (!slot || !before[k - 1]) return [];
+        if (renumber(k) && G.BODY.has(carId, id, renumber(k))) return [`part:${renumber(k)}.${id}`];
+        // Parts bought first came off the price of their whole kit, which is paid back in full or kept.
+        if (!c.looks.includes('photoKit:' + k)) back += price(KIT_PRICE[before[k - 1]] * slot.share);
+        return [];
+      }
+      if (key === 'mat') {
+        const [id, m] = String(v).split('.');
+        if (slots.includes(id)) return [entry];
+        if (G.BODY.MATERIALS[m]) back += price(G.BODY.MATERIALS[m].price);
+        return [];
+      }
+      return [entry];
+    });
+    const body = Object.fromEntries(Object.entries(build.body || {}).map(([id, at]) => [id, at && { k: renumber(at.k), m: at.m }]));
+    return { car: Object.assign({}, c, { looks, build: Object.assign({}, build, { photoKit: renumber(build.photoKit), body }) }), back };
+  }
+
   function cleanCar(c) {
     if (!c || !DATA.CAR[c.build && c.build.carId] || !DATA.ENGINE[c.build.engineId]) return null;
     const src = c.build;
@@ -181,7 +223,9 @@
     out.cash = num(s.cash, 0, 1e12, START_CASH);
     if (s.unlimited === true) { out.unlimited = true; out.cash = ENDLESS; }
     out.xp = num(s.xp, 0, 1e9, 0);
-    const cars = Array.isArray(s.cars) ? s.cars : [];
+    const moved = (Array.isArray(s.cars) ? s.cars : []).map((c) => (s.art >= 3 ? { car: c, back: 0 } : renumberKits(c)));
+    const cars = moved.map((m) => m.car);
+    if (!out.unlimited) out.cash += moved.reduce((sum, m) => sum + m.back, 0);
     out.cars = (s.v >= 2 ? cars : cars.map(upgradeCar)).map(cleanCar).filter(Boolean);
     if (!out.unlimited) out.cash += cars.reduce((sum, c) => sum + refund(c), 0);
     // A car's factory colour changes when it gets a new picture: one still wearing the old one takes it.
@@ -485,7 +529,7 @@
 
   function kitCards(car, shown) {
     const carId = car.build.carId;
-    if (!G.PHOTO.kits(carId).length) return '<p class="partnote">No body kits for this car. Kits are made for the Colossus and the Tormenta.</p>';
+    if (!G.PHOTO.kits(carId).length) return '<p class="partnote">No body kits for this car. Kits are made for the Colossus, the Tormenta and the Fiamma.</p>';
     const tile = (k, name, cost) => {
       const on = k ? shown.photoKit === k : !shown.photoKit && !Object.keys(shown.body || {}).length;
       return `<button class="tile part ${on ? 'on' : ''}" data-act="kit" data-id="${k}"><canvas data-kit="${k}"></canvas><span>${name}</span>${cost ? `<em>${money(cost)}</em>` : '<em class="have">Owned</em>'}</button>`;
