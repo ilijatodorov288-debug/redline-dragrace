@@ -485,7 +485,7 @@
 
   function kitCards(car, shown) {
     const carId = car.build.carId;
-    if (!G.PHOTO.kits(carId).length) return '<p class="partnote">No body kits for this car. Kits are made for the Chiron, the Aventador and the 458.</p>';
+    if (!G.PHOTO.kits(carId).length) return '<p class="partnote">No body kits for this car. Kits are made for the Colossus, the Tormenta and the Fiamma.</p>';
     const tile = (k, name, cost) => {
       const on = k ? shown.photoKit === k : !shown.photoKit && !Object.keys(shown.body || {}).length;
       return `<button class="tile part ${on ? 'on' : ''}" data-act="kit" data-id="${k}"><canvas data-kit="${k}"></canvas><span>${name}</span>${cost ? `<em>${money(cost)}</em>` : '<em class="have">Owned</em>'}</button>`;
@@ -735,7 +735,7 @@
       const meter = (id, label) => `<div class="meter" id="${id}-box"><small>${label}</small><b id="${id}"></b><i><u id="${id}-bar"></u></i></div>`;
       const controls = car.blown
         ? `<div class="fix">${repairBtn(car, 'big')}${scrapBtn(car)}</div>`
-        : `<button id="dyno-rev" class="hold puck">Rev</button>${spec.nosHp ? '<button id="dyno-nos" class="hold puck nos">NOS</button>' : ''}<button id="dyno-gas" class="pedal gas" aria-label="Gas">${CONTROLS.PEDAL.gas}</button>`;
+        : `<button id="dyno-rev" class="hold puck">Rev</button>${spec.nosHp ? '<button id="dyno-nos" class="hold puck nos">N2O</button>' : ''}<button id="dyno-gas" class="pedal gas" aria-label="Gas">${CONTROLS.PEDAL.gas}</button>`;
       return `<canvas id="dyno-scene"></canvas>
         <div class="dwall">${meter('d-temp', 'Engine heat')}${meter('d-stress', 'Engine stress')}<div class="rec"><small>Record</small><b id="d-record">${best ? best.hp + ' hp' : 'none yet'}</b></div></div>
         <div class="tv">

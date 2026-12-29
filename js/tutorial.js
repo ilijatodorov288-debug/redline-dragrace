@@ -23,7 +23,7 @@
    */
   const STEPS = [
     { id: 'hello', text: "Yo, I'm Manny, your mechanic. I'll walk you through the whole place and get you to your first race.", next: "Let's go", modal: true },
-    { id: 'car', screen: 'dealer', target: '[data-act=buycar]', avoid: ['.strip', '.deal'], text: 'First you need wheels. Pick a car from the row at the bottom, then hit Buy. The Miata is a cheap, honest start.', done: (c) => c.save.cars.length > 0 },
+    { id: 'car', screen: 'dealer', target: '[data-act=buycar]', avoid: ['.strip', '.deal'], text: 'First you need wheels. Pick a car from the row at the bottom, then hit Buy. The Roadster is a cheap, honest start.', done: (c) => c.save.cars.length > 0 },
     { id: 'garage', screen: 'garage', target: '.rail', avoid: ['.dock'], text: 'This is your garage. Your cars park out front: tap one to take it. Use these buttons on the left to get around.', next: 'Next' },
     { id: 'toshop', screen: 'shop', text: "Let's get you a part.", done: (c) => c.view.screen === 'shop' },
     { id: 'pick', screen: 'shop', target: ['[data-act=shopsel][data-id=intake]', '[data-act=shopdept][data-id=intake]'], small: true, text: 'The part store. Mia runs the counter. Tap things in the room to shop: start with the blue air filter, the Intake.', done: (c) => !!c.view.shop.part },
@@ -34,7 +34,7 @@
     Object.assign(visit('bench', 'The engine room. Hold the gas and watch it work: pistons, turbo and oil all move with the revs.'), { avoid: ['.c-pedals'] }),
     visit('tune', 'Tuning: gear ratios, boost, fuel and timing. Small changes win races. Big ones blow engines.'),
     visit('dyno', 'The dyno. Rev it, or hold the gas for a pull. Your first pull is kept as Before, so after tuning you see the gain. Records pay cash.'),
-    visit('paint', 'Style: paint, wheels, lights and ride height. The Chiron, Aventador and 458 also get body kits and parts.'),
+    visit('paint', 'Style: paint, wheels, lights and ride height. The Colossus, Tormenta and Fiamma also get body kits and parts.'),
     { id: 'race', screen: 'race', small: true, text: 'Race. Your car has a class, D up to X, and you only race your own class. Climb each ladder to its boss. Cups, highway and pink slips are here too.', next: 'Next' },
     { id: 'run', screen: 'race', target: ['.rival.next [data-act=ladder]', '.rivals [data-act=ladder]', '[data-act=practice]'], avoid: ['.seg'], small: true, text: 'Your first race! Same class as you, nothing to lose, and the winner gets paid. Tap Race.', done: (c) => c.racing, enter: (c) => c.hooks.drag() },
     { id: 'drive', race: true, text: '', done: (c) => !c.racing },

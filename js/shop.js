@@ -186,7 +186,7 @@
     radiator: 'The main thing that stops it cooking.',
     oilcooler: 'Takes heat out of the oil.',
     waterinj: 'A mist into the intake: cooler, less knock.',
-    nitrous: 'A bottle of instant power while you hold NOS.',
+    nitrous: 'A bottle of instant power while you hold N2O.',
     gearset: 'How many gears: 4 for drags, 7 or 8 to stay on the power.',
     gearbox: 'How fast each gear change goes.',
     clutch: 'Holds the torque so it does not slip.',

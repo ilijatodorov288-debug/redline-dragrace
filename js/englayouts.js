@@ -21,9 +21,9 @@
   // [runner, mouth ring] of individual throttle bodies at each manifold level.
   const STACK_SKIN = [['#aab1bd', ''], ['#dfe5ee', '#eef2f9'], ['#2f6fe0', '#2f6fe0'], ['#d2a738', '#d2a738']];
   const DISTRIBUTOR = { b16b: 1, b6ze: 1, '4age': 1 };
-  const CODE = { b16b: 'B16B VTEC', b6ze: 'BP-ZE', '4age': '4A-GE', k20a: 'K20A VTEC', f22c: 'F22C', sr20: 'SR20DET', '4g63': '4G63', ej257: 'EJ257', '13b': '13B-REW', '20b': '20B-REW', '2jz': '2JZ-GTE', rb26: 'RB26DETT', s54: 'S54B32', vr38: 'VR38DETT', coyote: 'COYOTE 5.0', lt1: 'LT1 6.2', lt4: 'LT4 SC', hellcat: 'HELLCAT', f136: 'F136', ma175: '3.8 FLAT-SIX', s85: 'S85 V10', v10: 'V10 8.4', l539: 'L539 V12', w16: 'W16 8.0' };
-  const LETTER = { '4age': '4A-GE TWIN CAM 16', b16b: 'B16B DOHC VTEC', b6ze: 'BP DOHC 16V', k20a: 'K20A DOHC i-VTEC', f22c: 'F22C DOHC VTEC', sr20: 'SR20DET TURBO', '4g63': '4G63 DOHC 16V', '2jz': '2JZ-GTE TWIN TURBO', rb26: 'RB26DETT 24V', s54: 'S54 STRAIGHT SIX' };
-  const BANKLETTER = { s85: 'V10 5.0', v10: 'V10 8.4', ma175: 'FLAT SIX', ej257: 'BOXER', coyote: 'COYOTE', lt1: 'LT1 6.2', lt4: 'LT4 SC', hellcat: 'HEMI 6.2', f136: 'V8 4.5', vr38: 'VR38', l539: 'V12 6.5', w16: 'W16' };
+  const CODE = { b16b: 'R16 1.6', b6ze: 'HN-18', '4age': 'TC16', k20a: 'R20 2.0', f22c: 'S22', sr20: 'T20 TURBO', '4g63': 'K20 TURBO', ej257: 'B25 BOXER', '13b': 'TWIN ROTOR', '20b': 'TRIPLE ROTOR', '2jz': 'T30', rb26: 'T26', s54: 'B32', vr38: 'V38', coyote: '5.0 V8', lt1: '6.2 V8', lt4: '6.2 SC', hellcat: '6.2 BLOWN', f136: 'V8 4.5', ma175: '3.8 FLAT-SIX', s85: 'V10 5.0', v10: 'V10 8.4', l539: 'V12 6.5', w16: 'W16 8.0' };
+  const LETTER = { '4age': 'TC16 TWIN CAM 16', b16b: 'R16 DOHC 16V', b6ze: 'HN DOHC 16V', k20a: 'R20 DOHC 16V', f22c: 'S22 DOHC 16V', sr20: 'T20 TURBO', '4g63': 'K20 DOHC 16V', '2jz': 'T30 TWIN TURBO', rb26: 'T26 24V TWIN TURBO', s54: 'B32 STRAIGHT SIX' };
+  const BANKLETTER = { s85: 'V10 5.0', v10: 'V10 8.4', ma175: 'FLAT SIX', ej257: 'BOXER', coyote: 'BRONSON 5.0', lt1: 'HARLAN 6.2', lt4: '6.2 SC', hellcat: 'MADDOX 6.2', f136: 'V8 4.5', vr38: 'V38', l539: 'V12 6.5', w16: 'W16' };
   const COVER = { b16b: '#b3121d', k20a: '#b3121d', sr20: '#8f1620', rb26: '#8c141c', '4g63': '#2b2d33', '2jz': '#30333b', b6ze: '#8d95a2', '4age': '#c01520', f22c: '#3a3d45', ej257: '#2b2d33', s54: '#22242a', vr38: '#4a4f5a', coyote: '#23252c', lt1: '#9a1018', lt4: '#9a1018', hellcat: '#b3121d', f136: '#c40d18', ma175: '#737b88', s85: '#2b2e36', v10: '#b3121d', l539: '#22232a', w16: '#2c4a86' };
 
   const EXHAUST = ['#5a544c', '#7d8491', '#c3cad6', '#a59ab8'];

@@ -51,7 +51,7 @@
       tail: 'M 1 70 L 12 70 C 14 82 15 93 13 103 L 7 102 C 3 94 1 83 1 70 Z',
       intake: ['M 384 25 L 430 26 L 430 46 C 410 46 396 41 386 35 Z'],
       lamp: [402, 68], rear: [7, 86], mirror: [268, 101], handle: [148, 87], deck: [34, 122], wing: 'roof', hood: [345, 88],
-      badge: ['TYPE R', 40, 74],
+      badge: ['R', 40, 74],
     },
 
     silvia: {
@@ -97,7 +97,7 @@
       rings: [[8, 85, 5]],
       intake: ['M 418 23 L 470 24 L 470 58 L 444 57 C 434 50 424 40 418 28 Z'],
       lamp: [432, 70], rear: [8, 90], mirror: [279, 108], handle: [198, 92], handle2: [120, 94], deck: [8, 108], wing: 'evo', hood: [352, 96],
-      badge: ['EVOLUTION', 30, 72],
+      badge: ['FOUR', 30, 72],
     },
 
     sti: {
@@ -114,7 +114,7 @@
       intake: ['M 418 24 L 468 25 L 468 48 C 450 48 434 44 424 34 Z'],
       mouth: 'M 355 108 L 360 107 L 363 98 L 357 99 Z',
       lamp: [430, 70], rear: [10, 92], mirror: [278, 108], handle: [196, 91], handle2: [118, 93], deck: [8, 109], wing: 'evo', hood: [350, 98],
-      badge: ['STi', 34, 74], stockRim: '#c9a13b',
+      badge: ['RS', 34, 74], stockRim: '#c9a13b',
     },
 
     rx7: {
@@ -161,7 +161,7 @@
       rings: [[11, 90, 5]],
       intake: ['M 410 24 L 466 25 L 466 43 C 446 44 428 42 416 33 Z', 'M 441 56 L 466 55 L 466 72 L 444 70 Z'],
       lamp: [434, 69], rear: [11, 89], mirror: [284, 103], handle: [194, 89], deck: [10, 103], wing: 'lip', hood: [352, 94],
-      badge: ['M3', 36, 70],
+      badge: ['R6', 36, 70],
     },
 
     r34: {
@@ -176,7 +176,7 @@
       rings: [[6, 85, 7.5]],
       intake: ['M 428 24 L 478 24 L 478 54 L 446 53 C 438 44 434 34 428 29 Z'],
       lamp: [440, 73], rear: [6, 85], mirror: [284, 107], handle: [208, 92], deck: [8, 105], wing: 'r34', hood: [356, 95],
-      badge: ['GT-R', 40, 78],
+      badge: ['R6', 40, 78],
     },
 
     mustang: {
@@ -190,7 +190,7 @@
       tail: 'M 1 72 L 6 72 L 8 99 L 3 99 Z M 10 73 L 15 73 L 17 100 L 12 100 Z M 19 74 L 24 74 L 26 100 L 21 100 Z',
       intake: ['M 444 28 L 494 30 L 494 60 L 468 58 C 456 48 450 38 444 33 Z'],
       lamp: [458, 77], rear: [14, 86], mirror: [284, 108], handle: [196, 96], deck: [6, 108], wing: 'lip', hood: [372, 100],
-      badge: ['GT', 46, 80],
+      badge: ['5.0', 46, 80],
     },
 
     camaro: {
@@ -206,7 +206,7 @@
       rings: [[10, 92, 4.5], [19, 93, 4]],
       intake: ['M 440 26 L 494 27 L 494 54 L 464 50 C 452 42 446 34 440 31 Z'],
       lamp: [462, 77], rear: [12, 92], mirror: [286, 113], handle: [206, 100], deck: [6, 113], wing: 'lip', hood: [374, 104],
-      badge: ['SS', 48, 82],
+      badge: ['6.2', 48, 82],
     },
 
     hellcat: {
@@ -223,7 +223,7 @@
       intake: ['M 468 28 L 515 29 L 515 52 L 484 50 C 476 42 471 34 468 31 Z'],
       mouth: 'M 413 116 L 419 114 L 423 106 L 415 107 Z',
       lamp: [486, 85], rear: [6, 98], mirror: [308, 116], handle: [224, 103], deck: [6, 119], wing: 'lip', hood: [380, 108],
-      badge: ['HELLCAT', 58, 90],
+      badge: ['700', 58, 90],
     },
 
     z06: {
@@ -239,7 +239,7 @@
       rings: [[8, 83, 4.5]],
       intake: ['M 414 20 L 466 21 L 466 43 C 448 43 432 38 418 26 Z'],
       lamp: [424, 63], rear: [8, 83], mirror: [250, 96], handle: [164, 82], deck: [6, 103], wing: 'lip', hood: [330, 89],
-      badge: ['Z06', 40, 72],
+      badge: ['Z', 40, 72],
     },
 
     viper: {
@@ -271,7 +271,7 @@
       tail: 'M 1 66 C 3 72 7 76 12 79 L 38 80 L 38 75 C 24 74 10 71 1 66 Z',
       intake: ['M 418 21 L 470 22 L 470 41 C 450 41 432 37 422 30 Z'],
       lamp: [420, 74], rear: [14, 72], mirror: [280, 98], handle: [206, 86], deck: [20, 88], wing: 'swan', hood: [352, 83],
-      badge: ['GT3', 56, 68],
+      badge: ['RS', 56, 68],
     },
 
     r35: {
@@ -287,7 +287,7 @@
       rings: [[6, 97, 7]],
       intake: ['M 432 22 L 485 24 L 485 56 L 462 54 C 454 44 444 34 434 28 Z'],
       lamp: [448, 73], rear: [6, 97], mirror: [288, 110], handle: [214, 94], deck: [6, 114], wing: 'r35', hood: [360, 98],
-      badge: ['GT-R', 36, 76],
+      badge: ['X', 36, 76],
     },
 
     // Drawn from a picture (js/photocar.js): these numbers are measured on it.

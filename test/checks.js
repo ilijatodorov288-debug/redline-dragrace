@@ -115,12 +115,12 @@ const OLD_SAVE = {
   await tap('[data-act=rimsave]');
   ok(!(await saved()).cars[0].build.rimPaint && (await saved()).cash === beforeReset, 'going back to original colours is free');
   await nav('garage');
-  ok((await page.textContent('.plate h2')).includes('Civic'), 'garage survives reload');
+  ok((await page.textContent('.plate h2')).includes('Hatch R'), 'garage survives reload');
   await page.evaluate(() => localStorage.clear());
   await load();
   await page.waitForTimeout(400);
   await nav('garage');
-  ok((await page.textContent('#screen')).includes('Civic'), 'garage restores from cloud save');
+  ok((await page.textContent('#screen')).includes('Hatch R'), 'garage restores from cloud save');
 
   // Mia greets a first visit to her shop, explains the parts and sells them.
   await nav('shop');
