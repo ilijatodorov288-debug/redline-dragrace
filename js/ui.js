@@ -485,7 +485,7 @@
 
   function kitCards(car, shown) {
     const carId = car.build.carId;
-    if (!G.PHOTO.kits(carId).length) return '<p class="partnote">No body kits for this car. Kits are made for the Colossus, the Tormenta and the Fiamma.</p>';
+    if (!G.PHOTO.kits(carId).length) return '<p class="partnote">No body kits for this car. Kits are made for the Colossus and the Tormenta.</p>';
     const tile = (k, name, cost) => {
       const on = k ? shown.photoKit === k : !shown.photoKit && !Object.keys(shown.body || {}).length;
       return `<button class="tile part ${on ? 'on' : ''}" data-act="kit" data-id="${k}"><canvas data-kit="${k}"></canvas><span>${name}</span>${cost ? `<em>${money(cost)}</em>` : '<em class="have">Owned</em>'}</button>`;

@@ -34,7 +34,7 @@
     Object.assign(visit('bench', 'The engine room. Hold the gas and watch it work: pistons, turbo and oil all move with the revs.'), { avoid: ['.c-pedals'] }),
     visit('tune', 'Tuning: gear ratios, boost, fuel and timing. Small changes win races. Big ones blow engines.'),
     visit('dyno', 'The dyno. Rev it, or hold the gas for a pull. Your first pull is kept as Before, so after tuning you see the gain. Records pay cash.'),
-    visit('paint', 'Style: paint, wheels, lights and ride height. The Colossus, Tormenta and Fiamma also get body kits and parts.'),
+    visit('paint', 'Style: paint, wheels, lights and ride height. The Colossus and the Tormenta also get body kits and parts.'),
     { id: 'race', screen: 'race', small: true, text: 'Race. Your car has a class, D up to X, and you only race your own class. Climb each ladder to its boss. Cups, highway and pink slips are here too.', next: 'Next' },
     { id: 'run', screen: 'race', target: ['.rival.next [data-act=ladder]', '.rivals [data-act=ladder]', '[data-act=practice]'], avoid: ['.seg'], small: true, text: 'Your first race! Same class as you, nothing to lose, and the winner gets paid. Tap Race.', done: (c) => c.racing, enter: (c) => c.hooks.drag() },
     { id: 'drive', race: true, text: '', done: (c) => !c.racing },

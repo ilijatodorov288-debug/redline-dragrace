@@ -18,6 +18,7 @@ def inline(m):
     return '<script>\n' + js.replace('</script', '<\\/script') + '\n</script>'
 
 html = html.replace('<link rel="stylesheet" href="css/style.css">', f'<style>\n{css}\n</style>')
+html = re.sub(r'href="(icon/[^"]+)"', lambda m: f'href="data:image/png;base64,{b64(m[1])}"', html)
 html = re.sub(r'<script src="([^"]+)"></script>', inline, html)
 html = html.replace('<script>', f'<script>{shim}</script>\n<script>', 1)
 out = root / 'dist/RedlineDragrace.html'
