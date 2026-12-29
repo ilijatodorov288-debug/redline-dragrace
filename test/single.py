@@ -4,7 +4,8 @@ root = pathlib.Path(__file__).resolve().parent.parent
 b64 = lambda p: base64.b64encode((root / p).read_bytes()).decode()
 
 html = (root / 'index.html').read_text()
-css = re.sub(r'url\(\.\./(fonts/[^)]+)\)', lambda m: f'url(data:font/woff2;base64,{b64(m[1])})', (root / 'css/style.css').read_text())
+MIME = {'.woff2': 'font/woff2', '.webp': 'image/webp', '.png': 'image/png'}
+css = re.sub(r'url\(\.\./((?:fonts|img)/[^)]+)\)', lambda m: f'url(data:{MIME[pathlib.Path(m[1]).suffix]};base64,{b64(m[1])})', (root / 'css/style.css').read_text())
 sounds = {f'sounds/{p.name}': b64(p) for p in sorted((root / 'sounds').glob('*.mp3'))}
 pictures = {f'img/{p.name}': b64(p) for p in sorted((root / 'img').iterdir()) if p.suffix in ('.png', '.webp')}
 shim = '''(() => {

@@ -8,7 +8,7 @@ const SHOTS = process.argv[2];
 
 const car = (uid, carId, engineId, extra) => Object.assign({ uid, build: { carId, engineId, parts: {}, tune: {} }, owned: {}, engines: [], engineParts: {}, looks: [], blown: false, dyno: {} }, extra);
 const SAVE = (extra) => Object.assign({
-  v: 2, ts: 1, tut: 'done', cash: 100000, xp: 0, crateXp: 0, crates: { street: 1, pro: 0, legend: 0 }, cup: null, trophies: [],
+  v: 2, ts: 1, tut: 'done', mia: true, cash: 100000, xp: 0, crateXp: 0, crates: { street: 1, pro: 0, legend: 0 }, cup: null, trophies: [],
   cars: [car('a1', 'civic', 'b16b'), car('a2', 'mustang', 'coyote')], current: 'a1', beaten: [], pinks: [], volume: 0, scene: 'strip', best: {},
 }, extra);
 
@@ -222,22 +222,25 @@ const SAVE = (extra) => Object.assign({
   await shot('cup');
   await tap('[data-act=entercup]');
   s = await saved();
-  ok(s.cup && s.cup.cls === 'D' && s.cup.rounds[0].length === 8 && s.cash === 99000, 'entering the D cup charges the fee and draws eight');
-  const rounds = ['Quarterfinal', 'Semifinal', 'Final'];
-  for (let i = 0; i < 3; i++) {
-    ok((await page.textContent('.rival.foe')).includes(rounds[i]), rounds[i] + ' is next');
-    if (i === 1) await shot('bracket');
+  ok(s.cup && s.cup.cls === 'D' && s.cup.round === 0 && s.cash === 99000, 'entering the D cup charges the fee and starts at race one');
+  ok(await page.locator('.bracket .bk').count() === 20, 'the bracket opens with twenty drivers, ten races');
+  const stages = ['Round of 20', 'Round of 10', 'Last six', 'Semi-final', 'Final'];
+  for (let i = 0; i < 5; i++) {
+    const next = await page.textContent('.bk-next h3');
+    const marked = await page.textContent('.bk.foe');
+    ok(next.startsWith(stages[i]) && marked.startsWith(next.split(' · ')[1]), `${stages[i]} is next, and its driver is marked (${next})`);
+    if (i === 2) await shot('bracket');
     await tap('[data-act=cuprace]');
     await drive(() => { G.RACE.state.them.delay = 999; });
     await finishUp();
-    if (i < 2) {
-      ok((await page.textContent('.verdict')) === 'Round Won', 'round ' + (i + 1) + ' won');
+    if (i < 4) {
+      ok((await page.textContent('.verdict')) === `${i + 1} of 5 beaten`, `race ${i + 1} won`);
       await tap('[data-act=cupnext]');
     }
   }
   await shot('champion');
   s = await saved();
-  ok((await page.textContent('.verdict')) === 'Champion!' && !s.cup && s.trophies.includes('D') && s.crates.legend === 1 && s.cash >= 99000 + 6000, 'winning the final pays the purse, a trophy and a legend crate');
+  ok((await page.textContent('.verdict')) === 'Champion!' && !s.cup && s.trophies.includes('D') && s.crates.legend === 1 && s.cash >= 99000 + 6000, 'winning all five pays the purse, a trophy and a legend crate');
 
   await tap('[data-act=cupnext]');
   await tap('[data-act=entercup]');
@@ -258,6 +261,24 @@ const SAVE = (extra) => Object.assign({
   ok(!!(await saved()).cup, 'dropping out asks twice');
   await tap('[data-act=cupquit]');
   ok(!(await saved()).cup, 'and then drops out');
+
+  // Losing the final gives the entry back.
+  await seed(SAVE({ cup: { cls: 'D', uid: 'a1', round: 4, bracket: true } }));
+  await nav('race');
+  await tap('[data-act=kind][data-id=cup]');
+  await tap('[data-act=cuprace]');
+  await drive(null, () => { G.RACE.state.them.v.x = G.RACE.state.meters + 1; });
+  await finishUp();
+  s = await saved();
+  ok(!s.cup && s.cash === 101000 && !s.trophies.includes('D'), `losing the final refunds the entry (cash ${s.cash})`);
+
+  // A cup saved before the bracket carries on from the first race, with no second fee.
+  for (const old of [{ rounds: [['me', 'd4', 'd5', 'd6', 'r1', 'd2', 'r2', 'r3']] }, { round: 6 }]) {
+    await seed(SAVE({ cup: Object.assign({ cls: 'D', uid: 'a1' }, old) }));
+    await nav('race');
+    await tap('[data-act=kind][data-id=cup]');
+    ok((await page.textContent('.bk-next h3')).startsWith('Round of 20'), `a cup entry from an older save starts the bracket (${Object.keys(old)[0]})`);
+  }
 
   // ---------- highway race past the line ----------
   await seed(SAVE({ current: 'a2' }));
@@ -306,6 +327,23 @@ const SAVE = (extra) => Object.assign({
   await launched();
   await page.evaluate(() => { const road = G.RACE.state.road; road.traffic.length = 0; road.nextSpawn = road.nextCop = road.nextTuner = 1e9; });
   await page.waitForFunction(() => G.RACE.state.phase === 'run', null, { timeout: 20000 });
+  // One car at 72 km/h, put where you will reach it in under a second, at 150 km/h.
+  const meet = (lane) => page.evaluate((offset) => {
+    const R = G.RACE.state, speed = 150 / 3.6;
+    R.me.v.rolling(speed);
+    const lane = R.me.lane + offset, len = 4.6;
+    R.road.traffic.push({ x: R.me.v.x + (speed - 20) * 0.8 + len, lane, y: lane, len, speed: 20, cruise: 20, spin: 0, blink: 0, passed: false,
+      build: { carId: 'sedan', paint: '#b8bfcc', parts: {}, caliper: '#3c414c' } });
+  }, lane);
+  const passed = () => page.waitForFunction(() => G.RACE.state.road.traffic.every((c) => c.passed), null, { timeout: 20000 });
+  await meet(1);
+  await passed();
+  ok(await page.evaluate(() => G.RACE.state.cuts === 0 && G.RACE.state.bonus === 0), 'passing a car from the next lane pays nothing');
+  await meet(0);
+  await page.evaluate(() => { G.RACE.state.me.lane -= 1; });
+  await passed();
+  ok(await page.evaluate(() => G.RACE.state.cuts === 1 && G.RACE.state.bonus === G.CAREER.cutPay(G.RACE.state.save.traffic, 1, false)), 'swerving out from behind a car late is a cut-up, paid by the traffic setting');
+  await page.evaluate(() => { G.RACE.state.road.traffic.length = 0; });
   await page.keyboard.down('ArrowUp');
   await page.waitForTimeout(6000);
   await page.keyboard.up('ArrowUp');
@@ -317,7 +355,7 @@ const SAVE = (extra) => Object.assign({
   await tap('#btn-end');
   await page.waitForSelector('.p-result', { timeout: 30000 });
   s = await saved();
-  ok(s.xp > 0 && s.cash > 100000, `ending an endless run pays cash and XP (xp ${s.xp}, +$${s.cash - 100000})`);
+  ok(s.xp > 0 && s.cash === 100000 + 40, `an endless run pays what was cut up and nothing for distance (xp ${s.xp}, +$${s.cash - 100000})`);
   await shot('endless-result');
 
   // ---------- money code and new game ----------

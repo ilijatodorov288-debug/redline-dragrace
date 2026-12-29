@@ -256,6 +256,15 @@
       }
     },
     tires(c, lv) {
+      // The race and drag tyres are shown as they look on the car.
+      const real = lv >= 2 && G.ART.get(lv === 3 ? 'tyre-drag' : 'tyre-race');
+      if (real) {
+        c.drawImage(real, 13, 1, 74, 74);
+        // A line of light on both edges, so black rubber shows on a dark card.
+        c.strokeStyle = 'rgba(190,202,228,.75)'; c.lineWidth = 1.5;
+        for (const r of [36.6, lv === 3 ? 18.2 : 24.6]) { c.beginPath(); c.arc(50, 38, r, 0, TAU); c.stroke(); }
+        return;
+      }
       dot(c, 50, 38, 35, '#15161a', '#3a3f4a');
       c.save(); c.translate(50, 38);
       const grooves = [30, 18, 8, 0][lv];
@@ -266,7 +275,7 @@
       for (let i = 0; i < 5; i++) { c.rotate(TAU / 5); c.beginPath(); c.moveTo(-3, -4); c.lineTo(-6, -18); c.lineTo(6, -18); c.lineTo(3, -4); c.closePath(); paint(c, '#23262e'); }
       dot(c, 0, 0, 5, '#8d95a5', '#111');
       c.restore();
-      if (lv) label(c, ['', 'SPORT', 'SEMI', 'DRAG'][lv], 50, 68, 10, ['', '#8ecbff', '#ffc53d', '#ff6b7c'][lv]);
+      if (lv) label(c, ['', 'SPORT', 'RACE', 'DRAG'][lv], 50, 68, 10, ['', '#8ecbff', '#ffc53d', '#ff6b7c'][lv]);
     },
     weight(c, lv) {
       block(c, 14, 14, 72, 48, 10, ['#5b616c', '#7d8594', '#aab1bd', '#1d1f25'][lv]);

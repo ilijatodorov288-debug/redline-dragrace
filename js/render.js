@@ -6,7 +6,7 @@
 (function (G) {
   'use strict';
   const TAU = Math.PI * 2;
-  const { KITS } = G;
+  const { EXHAUST } = G;
   const cache = new Map();
   const BUDGET = 9e6; // pixels of sprites kept; iOS kills pages that hoard canvases.
   let cached = 0;
@@ -134,15 +134,6 @@
     if (geo.twoTone && !look.decal) { ctx.fillStyle = '#101115'; ctx.fillRect(-40, 0, L + 80, geo.twoTone); }
     paintDecal(ctx, geo, s, look);
     if (geo.roof) fill(ctx, P(geo.roof), geo.roofColor);
-    if (look.carbon || look.hood === 3) {
-      ctx.fillStyle = weave(ctx);
-      const [hx, hy] = geo.hood;
-      // The bonnet skin seen edge-on: a band under the top edge, from the cowl to the nose.
-      ctx.save();
-      ctx.beginPath(); ctx.rect(hx - 48, hy - 22, L - hx + 40, 80); ctx.clip();
-      ctx.lineWidth = 11; ctx.strokeStyle = weave(ctx); ctx.stroke(P(geo.top));
-      ctx.restore();
-    }
   }
 
   // Raised lines and arches, as brightness on black.
@@ -153,12 +144,6 @@
     ctx.lineJoin = 'round';
     (geo.creases || []).forEach((d, i) => stroke(ctx, P(d), `rgba(255,255,255,${i ? 0.24 : 0.48})`, i ? 1.5 : 2.2));
     (geo.doors || []).forEach((d) => stroke(ctx, P(d), '#000', 1.2));
-    if (look.widebody) {
-      for (const ax of [s.rear, s.front]) {
-        ctx.beginPath(); ctx.arc(ax, geo.r, s.ar + 4.5, 0, Math.PI);
-        ctx.strokeStyle = '#fff'; ctx.lineWidth = 8; ctx.stroke();
-      }
-    }
   }
 
   let weaveTile = null;
@@ -229,8 +214,8 @@
         for (let a = 0; a < 2; a++) {
           const dx = xc - (a ? s.front : s.rear), dy = yc - geo.r;
           if (dy < -8 || dx > s.ar + 18 || dx < -s.ar - 18) continue;
-          const off = Math.sqrt(dx * dx + dy * dy) - s.ar - (look.widebody ? 5 : 3.5);
-          h += (look.widebody ? 3.8 : 1.15) * Math.exp(-(off * off) / (look.widebody ? 30 : 26));
+          const off = Math.sqrt(dx * dx + dy * dy) - s.ar - 3.5;
+          h += 1.15 * Math.exp(-(off * off) / 26);
         }
         relief[i] = h + ridge[i] * 1.7;
       }
@@ -342,7 +327,7 @@
       dot(ctx, cx, cy, 20, luma(c) > 0.5 ? '#14161c' : '#ffffff');
       ctx.save();
       ctx.translate(cx, cy);
-      ctx.scale(1, -1);
+      ctx.scale(look.mirrored ? -1 : 1, -1);
       ctx.fillStyle = c;
       ctx.font = '800 29px "Saira Condensed", sans-serif';
       ctx.textAlign = 'center';
@@ -362,7 +347,36 @@
 
   const windowXs = (d) => d.match(/-?\d+(\.\d+)?/g).map(Number).filter((_, i) => i % 2 === 0);
 
-  function paintGlass(ctx, geo, look) {
+  // ---------- the player at the wheel ----------
+  // The side view picture of the character: its head from hair to chin, the head's middle, and how far
+  // down the chest it is taken. All in picture pixels.
+  const SITTER = { chin: 186, middle: 125, chest: 430 };
+
+  // The character's head and shoulders, in car cm with y up. (x, top): the crown of the head; head: its height.
+  function paintDriver(ctx, x, top, head, k) {
+    const source = G.ART.get('hero-side');
+    if (!source) return;
+    const scale = head / SITTER.chin; // cm per picture pixel
+    // In quarter-octave steps: the highway camera zooms smoothly, and a new copy for every size along
+    // the way would push everything else out of the picture cache.
+    const tall = 2 ** (Math.ceil(Math.log2(source.height * scale * k) * 4) / 4);
+    const picture = G.ART.fitted('hero-side', Math.max(1, Math.round((tall * source.width) / source.height)), Math.max(1, Math.round(tall)));
+    const part = picture.width / source.width;
+    ctx.save();
+    ctx.translate(x - SITTER.middle * scale, top);
+    ctx.scale(scale, -scale);
+    ctx.drawImage(picture, 0, 0, picture.width, SITTER.chest * part, 0, 0, source.width, SITTER.chest);
+    ctx.restore();
+  }
+
+  // The top of the glass above x, so that a head fits under the roof.
+  function roofAt(glass, geo, x) {
+    const probe = canvas(1, 1).getContext('2d');
+    for (let y = geo.H + 6; y > geo.belt; y -= 0.5) if (probe.isPointInPath(glass, x, y)) return y;
+    return geo.belt + 26;
+  }
+
+  function paintGlass(ctx, geo, look, k) {
     const bottom = geo.belt - 8;
     const all = new Path2D();
     geo.glass.forEach((d) => all.addPath(P(d)));
@@ -371,19 +385,41 @@
     ctx.save();
     ctx.clip(all);
     const widest = geo.glass.map(windowXs).reduce((a, b) => (Math.max(...b) > Math.max(...a) ? b : a));
-    const lo = Math.min(...widest), hi = Math.max(...widest), seatX = lo * 0.6 + hi * 0.4;
+    const lo = Math.min(...widest), hi = Math.max(...widest);
+    let seatX = lo * 0.6 + hi * 0.4, crown = 0;
+    if (look.driver) {
+      // Sit where the whole head shows: ahead of any pillar across the window, or a little further
+      // back if the roof is higher there.
+      const pillar = (geo.pillars || []).flatMap(windowXs);
+      const clear = pillar.length ? Math.max(...pillar) + 13 : lo + 18;
+      if (pillar.some((x) => Math.abs(x - seatX - 2) < 14)) seatX = clear;
+      crown = roofAt(all, geo, seatX + 2) - 1;
+      for (let x = seatX - 2; x >= Math.max(clear, seatX - 24) && crown - geo.belt < 24; x -= 2) {
+        const up = roofAt(all, geo, x + 2) - 1;
+        if (up > crown + 0.5) { seatX = x; crown = up; }
+      }
+    }
     // Cabin: seat, driver and wheel, dim behind the glass.
     ctx.fillStyle = 'rgba(5,6,9,.86)';
     fill(ctx, P(`M ${seatX - 24} ${bottom} L ${seatX - 26} ${geo.belt + 17} C ${seatX - 26} ${geo.belt + 24} ${seatX - 15} ${geo.belt + 25} ${seatX - 13} ${geo.belt + 18} L ${seatX - 8} ${bottom} Z`), 'rgba(5,6,9,.9)');
-    fill(ctx, P(`M ${seatX - 14} ${bottom} C ${seatX - 12} ${geo.belt + 12} ${seatX - 5} ${geo.belt + 14} ${seatX + 3} ${geo.belt + 12} C ${seatX + 11} ${geo.belt + 6} ${seatX + 12} ${geo.belt} ${seatX + 14} ${bottom} Z`), 'rgba(9,10,14,.9)');
-    dot(ctx, seatX + 1, geo.belt + 18, 8.6, 'rgba(8,9,13,.92)');
-    dot(ctx, seatX + 3, geo.belt + 20, 6, tone(look.paint, -0.4, 0.5));
+    if (!look.driver) {
+      fill(ctx, P(`M ${seatX - 14} ${bottom} C ${seatX - 12} ${geo.belt + 12} ${seatX - 5} ${geo.belt + 14} ${seatX + 3} ${geo.belt + 12} C ${seatX + 11} ${geo.belt + 6} ${seatX + 12} ${geo.belt} ${seatX + 14} ${bottom} Z`), 'rgba(9,10,14,.9)');
+      dot(ctx, seatX + 1, geo.belt + 18, 8.6, 'rgba(8,9,13,.92)');
+      dot(ctx, seatX + 3, geo.belt + 20, 6, tone(look.paint, -0.4, 0.5));
+    }
     ctx.strokeStyle = 'rgba(5,6,9,.85)';
     ctx.lineWidth = 3;
     ctx.beginPath(); ctx.ellipse(seatX + 31, geo.belt + 3, 5, 12, -0.35, 0, TAU); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(seatX + 14, geo.belt + 2); ctx.lineTo(seatX + 30, geo.belt + 8); ctx.stroke();
     if (look.nitrous) { ctx.fillStyle = '#1b5fd0'; ctx.fillRect(seatX - 52, geo.belt, 20, 9); ctx.fillStyle = '#c9d2e0'; ctx.fillRect(seatX - 32, geo.belt + 3, 4, 3); }
     if (look.tint) { ctx.fillStyle = `rgba(3,5,11,${[0, 0.45, 0.82][look.tint]})`; ctx.fillRect(-20, 0, geo.L + 40, geo.H + 30); }
+    if (look.driver) {
+      // Head as large as life: under a low roof the chin drops behind the door. Tinted glass darkens it
+      // less than the rest of the cabin, so you can still see it is you.
+      const x = seatX + 2;
+      paintDriver(ctx, x, crown, Math.max(22, Math.min(25, crown - geo.belt - 1)), k);
+      if (look.tint) { ctx.fillStyle = `rgba(3,5,11,${[0, 0.16, 0.34][look.tint]})`; ctx.fillRect(x - 24, geo.belt - 8, 48, geo.H); }
+    }
     // Sky caught in the glass: two soft slants.
     for (const [x, w, a] of [[seatX - 40, 20, 0.14], [seatX - 14, 6, 0.09], [seatX + 52, 34, 0.1]]) {
       ctx.fillStyle = linear(ctx, x, bottom, x + w + 34, geo.H, [[0, 'rgba(215,232,255,0)'], [0.55, `rgba(215,232,255,${a})`], [1, `rgba(215,232,255,${a * 1.6})`]]);
@@ -427,20 +463,6 @@
     stroke(ctx, path, 'rgba(255,255,255,.34)', 0.8);
     ctx.restore();
   }
-
-  // What a kit part needs from the renderer to paint itself in the car's own materials.
-  const kitKit = (ctx, geo, s, look) => ({
-    ctx, geo, s, look, tone, linear, radial, weave, fill, stroke, P, dot,
-    mesh: (c, path, g) => {
-      mesh(c, path, g);
-      if (!look.intercooler) return;
-      c.save();
-      c.clip(path);
-      c.fillStyle = 'rgba(214,222,236,.5)';
-      for (let x = s.front + s.dx; x < geo.L - 6; x += 3) c.fillRect(x, geo.sill + 2, 1.1, 13);
-      c.restore();
-    },
-  });
 
   function headlamp(ctx, geo, look) {
     const path = P(geo.head);
@@ -501,7 +523,7 @@
   function paintValance(ctx, geo, s, look) {
     const { sill } = geo, nose = geo.L;
     const [rx, ry] = s.rb;
-    const plastic = (top) => (look.carbon ? weave(ctx) : linear(ctx, 0, top, 0, sill - 3, [[0, '#2b2e36'], [0.35, '#15161b'], [1, '#08090b']]));
+    const plastic = (top) => linear(ctx, 0, top, 0, sill - 3, [[0, '#2b2e36'], [0.35, '#15161b'], [1, '#08090b']]);
     const edge = (d) => stroke(ctx, P(d), 'rgba(255,255,255,.24)', 0.75);
     ctx.save();
     ctx.clip(s.body);
@@ -581,7 +603,7 @@
     }
     if (geo.scoop) {
       const p = P(geo.scoop);
-      fill(ctx, p, look.carbon ? weave(ctx) : linear(ctx, 0, geo.hood[1] + 18, 0, geo.hood[1], [[0, tone(look.paint, 0.55)], [0.4, look.paint], [1, tone(look.paint, -0.35)]]));
+      fill(ctx, p, linear(ctx, 0, geo.hood[1] + 18, 0, geo.hood[1], [[0, tone(look.paint, 0.55)], [0.4, look.paint], [1, tone(look.paint, -0.35)]]));
       stroke(ctx, p, 'rgba(0,0,0,.55)', 0.9);
       if (geo.mouth) fill(ctx, P(geo.mouth), '#050608');
     }
@@ -609,7 +631,7 @@
       const [text, x, y] = geo.badge;
       ctx.save();
       ctx.translate(x, y);
-      ctx.scale(1, -1);
+      ctx.scale(look.mirrored ? -1 : 1, -1);
       ctx.font = 'italic 800 8.5px "Saira Condensed", sans-serif';
       ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillText(text, 0.6, 0.6);
       ctx.fillStyle = luma(look.paint) > 0.6 ? '#2a2d36' : '#e8edf6';
@@ -622,38 +644,24 @@
     const [x, y] = geo.mirror;
     fill(ctx, P(`M ${x - 4} ${y - 6} L ${x + 7} ${y - 6} L ${x + 3} ${y + 2} L ${x - 3} ${y + 2} Z`), '#0c0d12');
     const cap = P(`M ${x - 11} ${y} C ${x - 12} ${y + 10} ${x + 4} ${y + 12.5} ${x + 10} ${y + 5} L ${x + 9} ${y - 2} L ${x - 7} ${y - 2} Z`);
-    fill(ctx, cap, look.carbon ? weave(ctx) : linear(ctx, 0, y + 11, 0, y - 2, [[0, tone(look.paint, 0.75)], [0.3, tone(look.paint, 0.12)], [0.62, look.paint], [1, tone(look.paint, -0.55)]]));
+    fill(ctx, cap, linear(ctx, 0, y + 11, 0, y - 2, [[0, tone(look.paint, 0.75)], [0.3, tone(look.paint, 0.12)], [0.62, look.paint], [1, tone(look.paint, -0.55)]]));
     stroke(ctx, cap, 'rgba(0,0,0,.6)', 0.9);
     fill(ctx, P(`M ${x - 11} ${y} L ${x - 9} ${y + 6} L ${x - 7.5} ${y - 1} Z`), 'rgba(190,215,255,.7)');
   }
 
-  function paintSkirt(ctx, geo, s, look) {
-    const { sill } = geo;
-    const x0 = s.rear + s.dx - 1, x1 = s.front - s.dx + 1;
-    fill(ctx, P(`M ${x0 - 1} ${sill + 9} C ${x0 + 24} ${sill + 6} ${x1 - 40} ${sill + 6} ${x1 + 1} ${sill + 7} L ${x1 - 2} ${sill - 6} L ${x0 + 16} ${sill - 7} L ${x0 + 6} ${sill - 2} Z`), look.carbon ? weave(ctx) : linear(ctx, 0, sill + 6, 0, sill - 8, [[0, '#34373f'], [0.3, '#17181d'], [1, '#07080a']]));
-    ctx.fillStyle = 'rgba(255,255,255,.22)'; ctx.fillRect(x0 + 4, sill + 5.6, x1 - x0 - 8, 0.7);
-    ctx.fillStyle = look.decalColor; ctx.fillRect(x0 + 18, sill - 4.6, x1 - x0 - 30, 1.2);
-  }
-
-  // Sills, splitter, bumpers, diffuser and exhaust. `photo` marks a body that is a picture: it has its
-  // stock parts already, so only what has been added is painted.
+  // Sills, intercooler and exhaust. `photo` marks a body that is a picture: it has its stock parts
+  // already, so only what has been added is painted.
   function paintLower(ctx, geo, s, look, photo) {
     const { sill } = geo;
     const x0 = s.rear + s.dx - 1, x1 = s.front - s.dx + 1;
-    const shine = (x, y, w) => { ctx.fillStyle = 'rgba(255,255,255,.22)'; ctx.fillRect(x, y, w, 0.7); };
     if (!photo) {
-      const rocker = look.carbon ? weave(ctx) : linear(ctx, 0, sill + 6, 0, sill, [[0, tone(look.paint, -0.42)], [0.35, tone(look.paint, -0.62)], [1, tone(look.paint, -0.82)]]);
+      const rocker = linear(ctx, 0, sill + 6, 0, sill, [[0, tone(look.paint, -0.42)], [0.35, tone(look.paint, -0.62)], [1, tone(look.paint, -0.82)]]);
       fill(ctx, P(`M ${x0} ${sill + 5.5} L ${x1} ${sill + 5.5} L ${x1 - 3} ${sill} L ${x0 + 3} ${sill} Z`), rocker);
-      shine(x0, sill + 5.3, x1 - x0);
+      ctx.fillStyle = 'rgba(255,255,255,.22)'; ctx.fillRect(x0, sill + 5.3, x1 - x0, 0.7);
     }
-    if (look.skirt || look.widebody) paintSkirt(ctx, geo, s, look);
 
     const fx0 = s.front + s.dx - 3, nose = geo.L;
-    const kit = kitKit(ctx, geo, s, look);
-    kit.dim = !!photo;
-    if (look.front) KITS.front(kit, look.front);
-    // A kit bumper shows the intercooler through its own grille.
-    if (look.intercooler && !look.front) {
+    if (look.intercooler) {
       const w = nose - 10 - fx0;
       ctx.save();
       // On a picture it sits in the car's own intake.
@@ -663,75 +671,40 @@
       for (let x = fx0 + 7; x < nose - 3; x += 2.6) if (photo || x < fx0 + w - 5) ctx.fillRect(x, sill + 4.5, 1.1, photo ? 30 : 11);
       ctx.restore();
     }
-    // The race bumper comes with a carbon splitter unless another lip is chosen.
-    const lip = look.lip || (look.front === 2 ? 2 : 0);
-    if (lip) KITS.lip(kit, lip);
 
-    // tips 99 is "no exhaust at all", for the parts exporter's bare body.
-    const piped = look.tips !== 99;
-    // A picture's body hides its pipes and silencer: only the tips show, and with the factory exhaust
-    // they just peek out behind the bumper.
-    const tucked = photo && !look.tips && !look.exhaust;
-    if (piped && !photo) KITS.plumbing(kit, look.tips, look.exhaust);
-    if (look.rear) KITS.rear(kit, look.rear);
-    if (look.diffuser) KITS.diffuser(kit, look.diffuser);
-    if (piped) {
-      ctx.save();
-      if (tucked && !look.rear) {
-        const outside = new Path2D();
-        outside.rect(-80, -60, geo.L + 160, geo.H + 180);
-        outside.addPath(s.body);
-        ctx.clip(outside, 'evenodd');
-      }
-      KITS.mouths(kit, look.tips, look.exhaust);
-      ctx.restore();
+    // A kit that is a whole picture, and a cut-out exhaust, have their pipes drawn in them already.
+    if (photo && G.PHOTO.mouths(geo, look)) return;
+    const pipes = { ctx, geo, s, linear, fill, stroke, P, dim: photo };
+    if (!photo) EXHAUST.plumbing(pipes, look.exhaust);
+    ctx.save();
+    // A picture's body hides its pipes and silencer, and its factory tips just peek out behind the bumper.
+    if (photo && !look.exhaust) {
+      const outside = new Path2D();
+      outside.rect(-80, -60, geo.L + 160, geo.H + 180);
+      outside.addPath(s.body);
+      ctx.clip(outside, 'evenodd');
     }
-
-    if (look.widebody) {
-      for (const ax of [s.rear, s.front]) {
-        ctx.beginPath(); ctx.arc(ax, geo.r, s.ar + 4, -0.12, Math.PI + 0.12);
-        ctx.strokeStyle = 'rgba(0,0,0,.28)'; ctx.lineWidth = 1; ctx.stroke();
-        ctx.beginPath(); ctx.arc(ax, geo.r, s.ar + 10, 0.1, Math.PI - 0.1);
-        ctx.strokeStyle = 'rgba(0,0,0,.5)'; ctx.lineWidth = 0.9; ctx.stroke();
-        for (let i = 0; i < 6; i++) {
-          const a = 0.34 + (i * (Math.PI - 0.68)) / 5, x = ax + Math.cos(a) * (s.ar + 7), y = geo.r + Math.sin(a) * (s.ar + 7);
-          dot(ctx, x, y, 1.7, '#14161c');
-          dot(ctx, x - 0.4, y + 0.4, 0.8, '#aab3c4');
-        }
-      }
-    }
+    EXHAUST.mouths(pipes, look.exhaust);
+    ctx.restore();
   }
 
-  function paintHoodGear(ctx, geo, look) {
+  // A roots or twin-screw blower standing through the bonnet.
+  function paintBlower(ctx, geo) {
     const [x, y] = geo.hood;
-    const painted = (h) => (look.carbon || look.hood === 3 ? weave(ctx) : linear(ctx, 0, y + h, 0, y - 4, [[0, tone(look.paint, 0.6)], [0.35, look.paint], [1, tone(look.paint, -0.4)]]));
-    // Paint-only hoods go on first; a blower then stands through whichever bonnet is fitted.
-    if (look.hood === 10) KITS.hood(kitKit(ctx, geo, shape(geo), look), 10);
-    if (look.charger) {
-      // Blower standing through the bonnet.
-      fill(ctx, P(`M ${x - 24} ${y - 2} L ${x - 20} ${y + 14} L ${x + 22} ${y + 14} L ${x + 24} ${y - 2} Z`), linear(ctx, 0, y + 14, 0, y - 2, [[0, '#f4f7fc'], [0.5, '#9aa2b2'], [1, '#4c525e']]));
-      fill(ctx, P(`M ${x - 18} ${y + 14} L ${x - 14} ${y + 24} L ${x + 24} ${y + 24} L ${x + 18} ${y + 14} Z`), linear(ctx, 0, y + 24, 0, y + 14, [[0, '#f0475a'], [1, '#8c0c1c']]));
-      ctx.fillStyle = '#0a0b0f';
-      for (let i = 0; i < 3; i++) ctx.fillRect(x + 13 - i * 7, y + 17, 4, 4);
-      ctx.fillStyle = '#2a2d36';
-      for (let i = 0; i < 6; i++) ctx.fillRect(x - 18 + i * 7, y, 2.4, 12);
-      return;
-    }
-    if (look.hood === 2 && !geo.scoop) {
-      const p = P(`M ${x - 30} ${y - 2} C ${x - 14} ${y + 10} ${x + 6} ${y + 13} ${x + 24} ${y + 8} L ${x + 26} ${y - 6} Z`);
-      fill(ctx, p, painted(13));
-      stroke(ctx, p, 'rgba(0,0,0,.5)', 0.9);
-      fill(ctx, P(`M ${x + 18} ${y + 7} L ${x + 23} ${y + 6} L ${x + 24} ${y - 2} L ${x + 19} ${y - 1} Z`), '#06070a');
-    } else if (look.hood === 1) {
-      for (let i = 0; i < 4; i++) fill(ctx, P(`M ${x - 18 + i * 10} ${y - 1} l 7 4.6 l 3 -1.2 l -5 -5 Z`), '#0c0d12');
-    } else if (look.hood > 3 && look.hood < 10) KITS.hood(kitKit(ctx, geo, shape(geo), look), look.hood);
+    fill(ctx, P(`M ${x - 24} ${y - 2} L ${x - 20} ${y + 14} L ${x + 22} ${y + 14} L ${x + 24} ${y - 2} Z`), linear(ctx, 0, y + 14, 0, y - 2, [[0, '#f4f7fc'], [0.5, '#9aa2b2'], [1, '#4c525e']]));
+    fill(ctx, P(`M ${x - 18} ${y + 14} L ${x - 14} ${y + 24} L ${x + 24} ${y + 24} L ${x + 18} ${y + 14} Z`), linear(ctx, 0, y + 24, 0, y + 14, [[0, '#f0475a'], [1, '#8c0c1c']]));
+    ctx.fillStyle = '#0a0b0f';
+    for (let i = 0; i < 3; i++) ctx.fillRect(x + 13 - i * 7, y + 17, 4, 4);
+    ctx.fillStyle = '#2a2d36';
+    for (let i = 0; i < 6; i++) ctx.fillRect(x - 18 + i * 7, y, 2.4, 12);
   }
 
-  function paintWing(ctx, geo, look, kind) {
-    const [x, y] = geo.deck;
+  // The spoiler the car left the factory with.
+  function paintWing(ctx, geo, look) {
+    const [x, y] = geo.deck, kind = geo.wing;
     if (!kind || kind === 'none') return;
     const body = linear(ctx, 0, y + 46, 0, y, [[0, tone(look.paint, 0.6)], [0.3, tone(look.paint, 0.08)], [0.55, look.paint], [1, tone(look.paint, -0.5)]]);
-    const blade = look.carbon ? weave(ctx) : body;
+    const blade = body;
     const draw = (d, style) => { const p = P(d); fill(ctx, p, style); stroke(ctx, p, 'rgba(0,0,0,.65)', 1); };
     const post = (px, h, lean) => draw(`M ${px} ${y - 2} L ${px + 6} ${y - 2} L ${px + 6 - lean} ${y + h} L ${px - lean} ${y + h} Z`, linear(ctx, px - 6, 0, px + 6, 0, [[0, '#3a3e49'], [1, '#101116']]));
     if (kind === 'lip') draw(`M ${x - 4} ${y - 1} L ${x - 7} ${y + 8} L ${x + 2} ${y + 7} L ${x + 32} ${y + 1} Z`, blade);
@@ -743,18 +716,12 @@
     else if (kind === 'r35') { post(x + 14, 14, 4); post(x + 40, 12, 4); draw(`M ${x - 3} ${y + 11} L ${x - 4} ${y + 19} C ${x + 18} ${y + 20} ${x + 40} ${y + 17} ${x + 58} ${y + 12} L ${x + 38} ${y + 10} Z`, blade); }
     else if (kind === 'hoop') draw(`M ${x - 1} ${y - 2} C ${x - 9} ${y + 28} ${x + 2} ${y + 34} ${x + 30} ${y + 31} C ${x + 56} ${y + 28} ${x + 68} ${y + 18} ${x + 76} ${y + 6} L ${x + 63} ${y + 5} C ${x + 56} ${y + 15} ${x + 46} ${y + 22} ${x + 30} ${y + 23} C ${x + 14} ${y + 24} ${x + 10} ${y + 18} ${x + 15} ${y + 1} Z`, body);
     else if (kind === 'rx') { post(x + 14, 14, 3); draw(`M ${x - 4} ${y + 8} L ${x - 2} ${y + 18} C ${x + 14} ${y + 22} ${x + 36} ${y + 18} ${x + 50} ${y + 8} L ${x + 40} ${y + 6} C ${x + 30} ${y + 13} ${x + 14} ${y + 15} ${x + 2} ${y + 9} Z`, blade); }
-    else if (kind === 'gt') {
-      post(x + 24, 44, 10); post(x + 46, 42, 10);
-      draw(`M ${x - 14} ${y + 42} C ${x + 6} ${y + 53} ${x + 40} ${y + 52} ${x + 54} ${y + 44} L ${x + 52} ${y + 41} C ${x + 32} ${y + 44} ${x + 8} ${y + 43} ${x - 14} ${y + 42} Z`, weave(ctx));
-      draw(`M ${x - 18} ${y + 30} L ${x - 20} ${y + 55} L ${x - 8} ${y + 55} L ${x - 2} ${y + 34} Z`, body);
-    } else if (kind === 'swan') {
+    else if (kind === 'swan') {
       draw(`M ${x + 34} ${y + 4} L ${x + 44} ${y + 4} C ${x + 38} ${y + 28} ${x + 36} ${y + 50} ${x + 14} ${y + 46} L ${x + 14} ${y + 41} C ${x + 28} ${y + 42} ${x + 30} ${y + 26} ${x + 34} ${y + 4} Z`, '#15161c');
       draw(`M ${x - 24} ${y + 40} C ${x - 4} ${y + 48} ${x + 28} ${y + 46} ${x + 38} ${y + 39} L ${x + 36} ${y + 36} C ${x + 18} ${y + 39} ${x - 6} ${y + 40} ${x - 24} ${y + 40} Z`, weave(ctx));
       draw(`M ${x - 28} ${y + 28} L ${x - 30} ${y + 50} L ${x - 18} ${y + 49} L ${x - 14} ${y + 32} Z`, body);
     }
   }
-
-  const WINGS = ['none', 'lip', 'sport', 'gt', 'duck', 'swan'];
 
   function makeBody(geo, look, k) {
     const s = shape(geo);
@@ -767,21 +734,31 @@
     if (photo) {
       G.PHOTO.paintBody(ctx, geo, s, look, k, padX, top);
       ctx.setTransform(k, 0, 0, -k, padX * k, top * k);
+      // The driver shows above the door of an open car, or through the side window of a closed one.
+      const seat = look.driver && G.PHOTO.seat(geo, look);
+      if (seat) {
+        const view = new Path2D();
+        seat.clip.forEach(([x, y], i) => (i ? view.lineTo(x, y) : view.moveTo(x, y)));
+        view.closePath();
+        ctx.save();
+        ctx.clip(view);
+        paintDriver(ctx, seat.x, seat.top, seat.head, k);
+        if (seat.glazed) { ctx.fillStyle = `rgba(6,10,20,${[0.3, 0.55, 0.84][look.tint]})`; ctx.fill(view); }
+        ctx.restore();
+      }
     } else {
       ctx.putImageData(shadeBody(geo, s, look, k, padX, top, W, H), 0, 0);
       ctx.setTransform(k, 0, 0, -k, padX * k, top * k);
       if (geo.roof) paintSoftTop(ctx, geo, s);
-      paintGlass(ctx, geo, look);
+      paintGlass(ctx, geo, look, k);
       paintDetails(ctx, geo, s, look);
-      // The outline goes on the bare shell: bumpers, pipes and bonnet gear bolt on over it.
+      // The outline goes on the bare shell: pipes and bonnet gear bolt on over it.
       stroke(ctx, s.body, 'rgba(4,5,9,.5)', 0.8);
     }
     paintLower(ctx, geo, s, look, photo);
-    paintHoodGear(ctx, geo, look);
-    if (look.roof) KITS.roof(kitKit(ctx, geo, s, look), look.roof);
+    if (look.charger) paintBlower(ctx, geo);
     if (!photo) paintMirror(ctx, geo, look);
-    if (look.wing >= WINGS.length) KITS.wing(kitKit(ctx, geo, s, look), look.wing);
-    else paintWing(ctx, geo, look, look.wing < 0 ? geo.wing : WINGS[look.wing]);
+    paintWing(ctx, geo, look);
     return { c, padX, top, px: W * H };
   }
 
@@ -946,7 +923,7 @@
       }
       ring(ctx, r - 2.3, 0.45, 'rgba(255,255,255,.12)');
       ring(ctx, R + (r - R) * 0.3, 0.5, 'rgba(255,255,255,.1)');
-      if (r * k > 60) {
+      if (r * k > 60 && !look.plain) {
         ctx.fillStyle = 'rgba(225,230,240,.42)';
         ctx.font = `800 ${(r - R) * 0.34}px "Saira Condensed", sans-serif`;
         ctx.textAlign = 'center';
@@ -1039,22 +1016,25 @@
     const geo = G.GEO[build.carId];
     return {
       paint: build.paint, finish: build.finish || 'gloss', tint: build.tint || 0, decal: build.decal || 0, decalColor: build.decalColor || '#f4f6fa',
-      // Older saves stored the splitter and diffuser as on/off.
-      wing: Number.isInteger(build.wing) ? build.wing : -1, lip: +build.lip || 0, skirt: !!build.skirt, diffuser: +build.diffuser || 0, carbon: !!build.carbon,
-      widebody: !!build.widebody, front: build.front || 0, rear: build.rear || 0, hood: build.hood || 0, roof: build.roof || 0, tips: build.tips || 0,
       photoKit: build.photoKit || 0,
+      // Single body parts and their materials, for the cars that have them.
+      body: build.body || null,
+      // The race and drag tyres have pictures of their own; the two road tyres look like any tyre.
+      tyre: p.tires >= 3 ? 'drag' : p.tires === 2 ? 'race' : '',
+      // The cars that are pictures wear no lettering on their wheels, whichever rim is fitted.
+      plain: !!geo.photo,
       factoryWheel: !(build.wheel >= 0), wheel: build.wheel >= 0 ? build.wheel : geo.stockWheel || 0,
       // Colours are kept per rim design, -1 being the one the car came with.
       rimPaint: (build.rimPaint && build.rimPaint[build.wheel >= 0 ? build.wheel : -1]) || null, rim: build.rim || geo.stockRim || '#d0d4dc', rimSize: build.rimSize >= 0 ? build.rimSize : geo.stockSize === undefined ? 1 : geo.stockSize,
-      caliper: build.caliper || '#d8202c', caliperOwn: build.caliper || '', xenon: build.xenon || '', glow: build.glow || '',
+      caliper: build.caliper || geo.caliper || '#d8202c', caliperOwn: build.caliper || '', xenon: build.xenon || '', glow: build.glow || '',
       // A fitted roots or twin-screw blower sticks out; a centrifugal one hides under the bonnet.
       charger: p.induction === 5 && p.blower !== 3, exhaust: p.exhaust || 0, intercooler: p.intercooler || 0, nitrous: p.nitrous || 0,
       drop: (p.susp || 0) * 1.3 + (build.ride || 0) * 2.2,
     };
   }
 
-  const bodyKey = (id, l, k) => ['b', id, l.paint, l.finish, l.tint, l.decal, l.decalColor, l.wing, l.lip, l.skirt, l.diffuser, l.carbon, l.widebody, l.front, l.rear, l.hood, l.roof, l.tips, l.xenon, l.charger, l.exhaust, l.intercooler > 0, l.nitrous > 0, l.photoKit, k].join();
-  const wheelFor = (r, look, k) => remember(['w', r, look.wheel, look.rim, look.rimSize, look.caliper, G.RIMS.key(look.rimPaint), G.RIMS.ready(), k].join(), () => makeWheel(r, look, k));
+  const bodyKey = (id, l, k) => ['b', id, l.driver || '', l.mirrored ? 'm' : '', l.paint, l.finish, l.tint, l.decal, l.decalColor, l.xenon, l.charger, l.exhaust, l.intercooler > 0, l.nitrous > 0, l.photoKit, G.BODY.key(l.body), k].join();
+  const wheelFor = (r, look, k) => remember(['w', r, look.wheel, look.rim, look.rimSize, look.caliper, look.plain, G.RIMS.key(look.rimPaint), G.RIMS.ready(), k].join(), () => makeWheel(r, look, k));
 
   function drawWheel(ctx, wheel, x, y, w, spin, blur) {
     ctx.save();
@@ -1077,6 +1057,19 @@
     ctx.restore();
   }
 
+  // The tyre pictures: outer radius as a share of the picture's width, and the hole as a share of that.
+  const TYRES = { race: { outer: 0.4983, hole: 0.657 }, drag: { outer: 0.4977, hole: 0.483 } };
+
+  // A wheel wearing whatever tyre is fitted: a race or drag tyre goes over it, the wheel shrunk until its
+  // rim sits in the hole. r is the tyre's radius on screen, rim the share of it the wheel's own rim takes.
+  function shod(ctx, set, x, y, w, r, rim, tyre, spin, blur) {
+    const img = tyre ? G.ART.get('tyre-' + tyre) : null;
+    if (!img) { drawWheel(ctx, set, x, y, w, spin, blur); return; }
+    const { outer, hole } = TYRES[tyre], d = r / outer;
+    drawWheel(ctx, set, x, y, w * Math.min(1, hole / rim), spin, blur);
+    ctx.drawImage(img, x - d / 2, y - d / 2, d, d);
+  }
+
   /*
    * o: x = screen position of the rear bumper, ground = road line, s = logical px per cm,
    *    spin = wheel angle, speed (m/s), pitch (rad, + lifts the nose), brake, night, shadow
@@ -1090,22 +1083,40 @@
     const geo = G.GEO[build.carId], look = lookOf(build), s = shape(geo);
     const { drop, px, py } = stance(geo, s, look, o);
     const c = Math.cos(-(o.pitch || 0)), n = Math.sin(-(o.pitch || 0));
-    return KITS.openings(geo, s, look.tips, look.exhaust).map((m) => {
+    return (G.PHOTO.mouths(geo, look) || EXHAUST.openings(geo, s, look.exhaust)).map((m) => {
       const x = o.x + m.x * o.s - px, y = o.ground - m.y * o.s - py;
       return { x: px + x * c - y * n, y: py + drop + x * n + y * c, r: m.r * o.s, angle: Math.atan2(m.dx * n - m.dy * c, m.dx * c + m.dy * n) };
     });
   }
 
+  // The fuel filler: on the rear quarter, above and just behind the back wheel. In cm, as the car is drawn.
+  function fillerAt(build) {
+    const geo = G.GEO[build.carId], s = shape(geo);
+    return { x: s.rear - geo.r * 0.2, y: geo.r * 2 + 12 };
+  }
+  // The same on screen, for a car drawn with these options.
+  function filler(build, o) {
+    const geo = G.GEO[build.carId], look = lookOf(build), s = shape(geo), at = fillerAt(build);
+    const { drop, px, py } = stance(geo, s, look, o);
+    const c = Math.cos(-(o.pitch || 0)), n = Math.sin(-(o.pitch || 0));
+    const x = o.x + at.x * o.s - px, y = o.ground - at.y * o.s - py;
+    return { x: px + x * c - y * n, y: py + drop + x * n + y * c };
+  }
+
   function drawCar(ctx, build, o) {
     const geo = G.GEO[build.carId];
     const look = lookOf(build);
+    // o.driver seats the player in it; until the picture is in, the plain silhouette stands in.
+    if (o.driver && G.ART.get('hero-side')) look.driver = 'player';
+    // The caller has flipped the canvas, so lettering is flipped back to read the right way round.
+    if (o.mirrored) look.mirrored = true;
     const s = shape(geo);
     const res = Math.abs(ctx.getTransform().a) || 1;
     const k = Math.round(o.s * res * 100) / 100;
     // Lighting is costed per pixel, so very large cars are shaded a little coarser and scaled up.
     // A picture only costs its size, so it stays sharp up to its own resolution.
     const photo = G.PHOTO.ready(geo);
-    const bk = Math.min(k, photo ? G.PHOTO.ppc(geo) : 2.5);
+    const bk = Math.min(k, photo ? G.PHOTO.ppc(geo, look) : 2.5);
     const body = remember(bodyKey(build.carId, look, bk), () => makeBody(geo, look, bk));
     const sc = o.s, x = o.x, g = o.ground;
     const X = (cm) => x + cm * sc, Y = (cm) => g - cm * sc;
@@ -1131,12 +1142,14 @@
 
     const { drop, px, py } = stance(geo, s, look, o);
     const pivot = [px, py];
-    const tilt = () => { ctx.translate(pivot[0], pivot[1] + drop); ctx.rotate(-(o.pitch || 0)); ctx.translate(-pivot[0], -pivot[1]); };
+    // o.shake [x, y] rattles the body on its springs and leaves the wheels where they are.
+    const [sx, sy] = o.shake || [0, 0];
+    const tilt = () => { ctx.translate(pivot[0] + sx, pivot[1] + drop + sy); ctx.rotate(-(o.pitch || 0)); ctx.translate(-pivot[0], -pivot[1]); };
 
     // Wheel wells travel with the body.
     ctx.save();
     tilt();
-    if (photo) G.PHOTO.wells(ctx, geo, X, Y, sc);
+    if (photo) G.PHOTO.wells(ctx, geo, look, X, Y, sc);
     else {
       for (const ax of [s.rear, s.front]) {
         ctx.fillStyle = radial(ctx, X(ax), Y(geo.r), geo.r * sc * 0.7, (s.ar + 1) * sc, [[0, '#010102'], [1, '#14161c']]);
@@ -1152,13 +1165,13 @@
       const turn = still ? 0 : (o.spin || 0) % TAU, haze = still ? 0 : blur;
       if (!photo) {
         const wheel = wheelFor(geo.r, look, k);
-        drawWheel(ctx, wheel, X(s[axle]), Y(geo.r), wheel.size / res, turn, haze);
+        shod(ctx, wheel, X(s[axle]), Y(geo.r), wheel.size / res, geo.r * sc, RIM_RATIO[look.rimSize], look.tyre, turn, haze);
       } else if (G.PHOTO.stockWheels(geo, look)) {
         const own = G.PHOTO.wheel(geo, axle, look, k);
-        drawWheel(ctx, own.set, X(own.x), Y(own.y), own.size * sc, turn, haze);
+        shod(ctx, own.set, X(own.x), Y(own.y), own.size * sc, G.PHOTO.tyre(geo, axle, look).r * sc, own.rim, look.tyre, turn, haze);
       } else {
-        const at = G.PHOTO.tyre(geo, axle), wheel = wheelFor(at.r, look, k);
-        drawWheel(ctx, wheel, X(at.x), Y(at.y), wheel.size / res, turn, haze);
+        const at = G.PHOTO.tyre(geo, axle, look), wheel = wheelFor(at.r, look, k);
+        shod(ctx, wheel, X(at.x), Y(at.y), wheel.size / res, at.r * sc, RIM_RATIO[look.rimSize], look.tyre, turn, haze);
       }
     }
 
@@ -1167,15 +1180,66 @@
     ctx.drawImage(body.c, X(-body.padX), Y(body.top), (body.c.width / bk) * sc, (body.c.height / bk) * sc);
     ctx.globalCompositeOperation = 'lighter';
     const flare = (cx, cy, r, color) => { ctx.fillStyle = radial(ctx, cx, cy, 0, r, [[0, color], [1, 'rgba(0,0,0,0)']]); ctx.fillRect(cx - r, cy - r, r * 2, r * 2); };
-    if (o.brake) flare(X(geo.rear[0]), Y(geo.rear[1]), 36 * sc, 'rgba(255,20,30,.95)');
+    const lit = G.PHOTO.lamps(geo, look);
+    if (o.brake) flare(X(lit.rear[0]), Y(lit.rear[1]), 36 * sc, 'rgba(255,20,30,.95)');
     if (o.night) {
-      const hx = X(geo.lamp[0]), hy = Y(geo.lamp[1]), tint = look.xenon || '#fff1cf';
+      const hx = X(lit.lamp[0]), hy = Y(lit.lamp[1]), tint = look.xenon || '#fff1cf';
       ctx.fillStyle = linear(ctx, hx, 0, hx + 420 * sc, 0, [[0, tone(tint, 0, 0.3)], [1, tone(tint, 0, 0)]]);
       ctx.beginPath(); ctx.moveTo(hx, hy - 3 * sc); ctx.lineTo(hx + 420 * sc, hy - 36 * sc); ctx.lineTo(hx + 420 * sc, g + 6 * sc); ctx.lineTo(hx, hy + 6 * sc); ctx.fill();
       flare(hx, hy, 24 * sc, tone(tint, 0, 0.9));
-      flare(X(geo.rear[0]), Y(geo.rear[1]), 20 * sc, 'rgba(255,30,40,.6)');
+      flare(X(lit.rear[0]), Y(lit.rear[1]), 20 * sc, 'rgba(255,30,40,.6)');
     }
     ctx.restore();
+  }
+
+  // ---------- what the road gives back ----------
+  const MIRROR_S = 0.36; // canvas px per cm the upside-down copy is drawn at: the highway's own scale
+  const SQUASH = 0.55; // a road seen from the side shows little depth
+
+  // The car upside down and fading, and the same shape in black for its shadow, kept for next time.
+  function mirrorOf(build, res) {
+    const geo = G.GEO[build.carId], look = lookOf(build);
+    const key = ['m', bodyKey(build.carId, look, res), look.wheel, look.rim, look.rimSize, G.RIMS.key(look.rimPaint), G.RIMS.ready(), G.PHOTO.ready(geo), look.tyre].join();
+    return remember(key, () => {
+      const pad = 70; // cm, for kits that reach past the car
+      const c = canvas((geo.L + pad * 2) * MIRROR_S * res, geo.H * MIRROR_S * SQUASH * res);
+      const x = c.getContext('2d');
+      x.setTransform(res, 0, 0, -res * SQUASH, 0, 0);
+      drawCar(x, build, { x: pad * MIRROR_S, ground: 0, s: MIRROR_S, shadow: false });
+      const dark = canvas(c.width, c.height), d = dark.getContext('2d');
+      d.drawImage(c, 0, 0);
+      d.globalCompositeOperation = 'source-in';
+      d.fillStyle = '#000';
+      d.fillRect(0, 0, c.width, c.height);
+      x.setTransform(1, 0, 0, 1, 0, 0);
+      x.globalCompositeOperation = 'destination-in';
+      x.fillStyle = linear(x, 0, 0, 0, c.height, [[0, '#000'], [1, 'rgba(0,0,0,0)']]);
+      x.fillRect(0, 0, c.width, c.height);
+      return { c, dark, res, pad, px: c.width * c.height * 2 };
+    });
+  }
+
+  /*
+   * Goes under a car on a wet road, before the car itself. o: {x, ground, s} as for drawCar.
+   * road: {reflect: 0..1, cast: {skew, len, alpha} or null}
+   */
+  function grounding(ctx, build, o, road) {
+    const m = mirrorOf(build, Math.abs(ctx.getTransform().a) || 1);
+    const k = o.s / MIRROR_S / m.res;
+    const x = o.x - m.pad * o.s, w = m.c.width * k, h = m.c.height * k;
+    const alpha = ctx.globalAlpha; // a car can be drawn see-through
+    if (road.cast) {
+      // The sun's shadow, leaning away from it.
+      ctx.save();
+      ctx.globalAlpha = alpha * road.cast.alpha;
+      ctx.translate(x, o.ground);
+      ctx.transform(1, 0, road.cast.skew, 1, 0, 0);
+      ctx.drawImage(m.dark, 0, 0, w, (h * road.cast.len) / SQUASH);
+      ctx.restore();
+    }
+    ctx.globalAlpha = alpha * road.reflect;
+    ctx.drawImage(m.c, x, o.ground + 1, w, h);
+    ctx.globalAlpha = alpha;
   }
 
   /* Fit a car into a canvas element, sized in CSS pixels, at device resolution. */
@@ -1189,10 +1253,11 @@
     const ctx = el.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const geo = G.GEO[build.carId];
-    // Room for whatever a kit hangs out past the margin behind the tail.
-    const over = Math.max(0, G.PHOTO.overhang(geo, lookOf(build)) - 22);
-    const s = Math.min(w / (geo.L + 44 + over), h / (geo.H + 46));
-    drawCar(ctx, build, { x: (w - (geo.L - over) * s) / 2, ground: h - 9 * s, s, spin: 0.3 });
+    // Room for whatever a kit hangs out past the margin behind the tail, or past the nose.
+    const look = lookOf(build);
+    const over = Math.max(0, G.PHOTO.overhang(geo, look) - 22), beyond = Math.max(0, G.PHOTO.nose(geo, look) - 14);
+    const s = Math.min(w / (geo.L + 44 + over + beyond), h / (geo.H + 46));
+    drawCar(ctx, build, { x: (w - (geo.L - over + beyond) * s) / 2, ground: h - 9 * s, s, spin: 0.3 });
   }
 
   // One stationary wheel for the menus. fresh: painted for this call alone, for a picker that changes
@@ -1200,25 +1265,21 @@
   function wheelIcon(ctx, x, y, r, build, fresh) {
     const res = Math.abs(ctx.getTransform().a) || 1;
     const geo = G.GEO[build.carId], look = lookOf(build);
-    let set, size;
+    let set, size, rim = RIM_RATIO[look.rimSize];
     if (G.PHOTO.ready(geo) && G.PHOTO.stockWheels(geo, look)) {
-      const per = r / G.PHOTO.tyre(geo, 'rear').r; // logical px per cm for a tyre of radius r
+      const per = r / G.PHOTO.tyre(geo, 'rear', look).r; // logical px per cm for a tyre of radius r
       const own = G.PHOTO.wheel(geo, 'rear', look, per * res, fresh);
       set = own.set;
       size = own.size * per;
+      rim = own.rim;
     } else {
       set = fresh ? makeWheel(r, look, res, true) : wheelFor(r, look, res);
       size = set.size / res;
     }
-    drawWheel(ctx, set, x, y, size, 0.3, 0);
+    shod(ctx, set, x, y, size, r, rim, look.tyre, 0.3, 0);
     // iOS is slow to free canvases, and a dragged colour picker makes a new set every frame.
     if (fresh) for (const layer of [set.base, set.face, set.shade, set.rim, set.blur]) layer.width = 0;
   }
 
-  // The painting steps one at a time, so the parts exporter can lay each on its own sheet.
-  const steps = {
-    body: makeBody, kit: kitKit, hood: paintHoodGear, skirt: paintSkirt, decal: paintDecal,
-    wing: (ctx, geo, look, id) => (id >= WINGS.length ? KITS.wing(kitKit(ctx, geo, shape(geo), look), id) : paintWing(ctx, geo, look, id < 0 ? geo.wing : WINGS[id])),
-  };
-  G.RENDER = { drawCar, exhaust, preview, wheelIcon, lookOf, shape, tone, canvas, linear, radial, weave, remember, steps, clear: () => { cache.clear(); cached = 0; } };
+  G.RENDER = { drawCar, grounding, exhaust, filler, fillerAt, preview, wheelIcon, lookOf, shape, tone, canvas, linear, radial, remember, decal: paintDecal, clear: () => { cache.clear(); cached = 0; } };
 })(window.G = window.G || {});

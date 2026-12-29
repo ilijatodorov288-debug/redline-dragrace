@@ -6,10 +6,10 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
 
 const car = (uid, carId, engineId, parts, tune) => ({
   uid, blown: false, owned: {}, engines: [engineId], engineParts: {}, looks: [], dyno: {},
-  build: { carId, engineId, parts: parts || {}, tune: tune || {}, paint: '#c8102e', rim: '', finish: 'gloss', wing: -1, glow: '' },
+  build: { carId, engineId, parts: parts || {}, tune: tune || {}, paint: '#c8102e', rim: '', finish: 'gloss', glow: '' },
 });
 const SAVE = {
-  v: 2, ts: 5, tut: 'done', cash: 60000, xp: 0, current: 'a', beaten: [], pinks: [], units: 'kmh', box: 'auto', volume: 0.8, scene: 'strip', best: {}, cruiseBest: 0,
+  v: 2, ts: 5, tut: 'done', mia: true, cash: 60000, xp: 0, current: 'a', beaten: [], pinks: [], units: 'kmh', box: 'auto', volume: 0.8, scene: 'strip', best: {}, cruiseBest: 0,
   cars: [car('a', 'silvia', 'sr20', { ecu: 2, turbo: 2, fuel: 3, pistons: 3, rods: 3, exhaust: 2, nitrous: 2 }, { pops: 2, als: true }), car('b', 'viper', 's85', {}, {})],
 };
 
@@ -37,7 +37,7 @@ const SAVE = {
   await nav('bench');
   await wait(1800);
   await shot('r01-room-idle');
-  ok(await num('.c-reads #b-health') === 100 && (await page.getAttribute('#b-tach', 'data-gear')) === 'N', 'engine room opens in neutral with the engine healthy');
+  ok(await num('.c-reads #b-health') === 100 && await num('#b-rpm') > 500, 'engine room opens with the engine idling and healthy');
   await hold('ArrowUp', 1500); // revs climb at a real engine's pace
   const revving = await num('#b-hp');
   await shot('r02-rev');
@@ -45,17 +45,7 @@ const SAVE = {
   await page.keyboard.up('ArrowUp');
   await wait(600);
   await shot('r03-lift');
-  await page.keyboard.press('x');
-  await hold('ArrowUp', 2500);
-  const speed = await num('#b-spd');
-  ok((await page.getAttribute('#b-tach', 'data-gear')) === '1' && speed > 20, 'shift up takes first and drives (' + speed + ' km/h)');
-  await page.keyboard.up('ArrowUp');
-  await hold('ArrowDown', 3500);
-  await page.keyboard.up('ArrowDown');
-  ok(await num('#b-spd') === 0, 'brake stops it');
-  await page.keyboard.press('z');
-  await wait(200);
-  ok((await page.getAttribute('#b-tach', 'data-gear')) === 'N', 'shift down goes back to neutral');
+  ok(await page.locator('.p-bench .content button').count() === 2, 'only the brake and the gas are on the engine screen');
 
   // The other engine.
   await nav('garage');

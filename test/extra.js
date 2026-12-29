@@ -1,4 +1,4 @@
-/* Screenshots of the credits, chassis and swap tabs, and the body-kit options. node test/extra.js <dir> */
+/* Screenshots of the credits, chassis and swap tabs, and the style options. node test/extra.js <dir> */
 const { chromium } = require('playwright');
 const serve = require('./serve');
 const out = process.argv[2];
@@ -15,7 +15,7 @@ const out = process.argv[2];
   const shot = (n) => page.screenshot({ path: `${out}/${n}.png` });
   const click = (sel) => page.click(sel);
   const nav = (id) => click(`.rail [data-act=nav][data-id=${id}]`);
-  await page.evaluate(() => localStorage.setItem('redline-save-v1', JSON.stringify({ ts: Date.now(), cash: 9000000, cars: [], beaten: [] })));
+  await page.evaluate(() => localStorage.setItem('redline-save-v1', JSON.stringify({ ts: Date.now(), tut: 'done', mia: true, cash: 9000000, cars: [], beaten: [] })));
   await page.reload(); await page.waitForSelector('.page');
   await click('[data-act=view][data-id=evo]');
   await click('[data-act=buycar]');
@@ -24,22 +24,16 @@ const out = process.argv[2];
   await click('.dialog .btn.primary');
   await nav('build');
   await click('[data-act=tab][data-id=tires]'); await wait(400); await shot('e2-chassis');
-  await click('[data-act=tab][data-id=swap]'); await wait(300); await click('[data-act=swap][data-id=hellcat]'); await wait(2600); await shot('e3-swap');
+  await click('[data-act=tab][data-id=swap]'); await wait(300); await shot('e3-swap');
   await nav('paint');
-  await click('[data-act=styletab][data-id=aero]'); await wait(300);
-  for (const [key, n] of [['widebody', 1], ['front', 2], ['hood', 1], ['wing', 3]]) {
-    await click(`[data-act=look][data-id=${key}][data-n="${n}"]`);
-    await wait(150);
-    await click('[data-act=buylook]');
-  }
-  await wait(500); await shot('e4-aero');
+  await click('[data-act=styletab][data-id=kits]'); await wait(400); await shot('e4-no-kits');
   await click('[data-act=styletab][data-id=wheels]'); await wait(300);
   await click('[data-act=look][data-id=wheel][data-n="10"]'); await wait(400); await shot('e5-wheels');
   await click('[data-act=buylook]');
-  await nav('garage'); await wait(900); await shot('e6-garage-kit');
+  await nav('garage'); await wait(900); await shot('e6-garage');
   await page.reload(); await page.waitForSelector('.page'); await wait(300);
   const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('redline-save-v1')).cars[0].build);
-  console.log('kept after reload:', kept.widebody, kept.front, kept.hood, kept.wheel);
+  console.log('kept after reload:', kept.wheel);
   console.log('errors:', errors.length ? errors.slice(0, 10) : 'none');
   await browser.close();
   srv.close();

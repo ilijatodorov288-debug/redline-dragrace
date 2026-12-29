@@ -10,9 +10,8 @@
   const CRATE_TYPES = ['street', 'pro', 'legend'];
   // Entry fee and the winner's purse of each class cup.
   const CUPS = { D: { fee: 1000, prize: 6000 }, C: { fee: 2500, prize: 15000 }, B: { fee: 6000, prize: 38000 }, A: { fee: 15000, prize: 90000 }, S: { fee: 32000, prize: 200000 }, X: { fee: 80000, prize: 550000 } };
-  const ROUNDS = ['Quarterfinal', 'Semifinal', 'Final'];
-  // Cup drivers leave the line this much sooner than they do on a normal day.
-  const CUP_NERVE = 0.75;
+  // Races you have to win to take a cup.
+  const CUP_SIZE = 5;
 
   // ---------- prices ----------
   const nice = (n) => { const step = n < 5000 ? 50 : n < 50000 ? 100 : n < 200000 ? 500 : 1000; return Math.round(n / step) * step; };
@@ -28,7 +27,7 @@
     return PHYS.makeSpec(b);
   };
   const etMemo = new Map();
-  // Quarter-mile time of a driver's build, used to seed and to decide the races you do not see.
+  // Quarter-mile time of a driver's build.
   function etOf(id) {
     if (!etMemo.has(id)) {
       const r = DATA.RIVAL[id];
@@ -72,51 +71,66 @@
   const rungXp = (cls, step) => 45 + CLASSES.indexOf(cls) * 25 + step * 8;
 
   // ---------- cups ----------
-  // Eight entrants in bracket order. The quickest are kept in the other half, to meet late.
-  function newCup(cls, uid) {
-    const seven = DATA.LADDERS[cls].slice(2).concat(DATA.CUP_EXTRAS[cls])
-      .map((r) => r.id).sort((a, b) => etOf(b) - etOf(a)).slice(-7);
-    const [a, b, c, d, e, f, g] = seven;
-    return { cls, uid, rounds: [['me', a, c, d, b, f, e, g]] };
-  }
-  const cupRound = (cup) => cup.rounds.length - 1;
-  const cupField = (cup) => cup.rounds[cup.rounds.length - 1];
-  const cupFoe = (cup) => {
-    const field = cupField(cup);
-    return field[field.indexOf('me') ^ 1];
-  };
-  // The driver you meet in a cup, sharper than usual.
-  const cupDriver = (id) => Object.assign({}, DATA.RIVAL[id], { react: DATA.RIVAL[id].react * CUP_NERVE });
+  // A cup is a knockout of twenty, so ten races open it. Each side of the bracket holds ten drivers and
+  // the sides meet in the final. You start top left.
+  const YOU = 'you';
+  // Which names in a column of one side make each name in the next: two for a race, one for a bye.
+  const LINKS = [[[0, 1], [2, 3], [4, 5], [6, 7], [8, 9]], [[0, 1], [2], [3, 4]], [[0, 1], [2]], [[0, 1]]];
+  const newCup = (cls, uid) => ({ cls, uid, round: 0, bracket: true });
+  // The drivers in your way, in the order you meet them.
+  const cupPath = (cls) => DATA.CUP_FIELD[cls].slice(-CUP_SIZE);
+  const cupFoe = (cup) => cupPath(cup.cls)[cup.round].id;
 
-  // After your win the other pairs race too. Returns true when that was the final.
-  function cupAdvance(cup, rng = Math.random) {
-    const field = cupField(cup);
-    if (field.length === 2) return true;
-    const score = (id) => etOf(id) + DATA.RIVAL[id].react * CUP_NERVE + (rng() - 0.5) * 0.3;
-    const next = [];
-    for (let i = 0; i < field.length; i += 2) {
-      const [x, y] = [field[i], field[i + 1]];
-      next.push(x === 'me' || y === 'me' ? 'me' : score(x) <= score(y) ? x : y);
+  // The opening races of both sides. Everyone else is mixed up the same way every time.
+  function bracket(cls) {
+    const path = cupPath(cls).map((d) => d.id);
+    const rest = [...DATA.CUP_FIELD[cls].slice(0, -CUP_SIZE), ...DATA.LADDERS[cls], ...DATA.CUP_EXTRAS[cls]].map((d) => d.id);
+    let seed = 7 + CLASSES.indexOf(cls);
+    for (let i = rest.length - 1; i > 0; i--) {
+      seed = (seed * 48271) % 2147483647;
+      const k = seed % (i + 1);
+      [rest[i], rest[k]] = [rest[k], rest[i]];
     }
-    cup.rounds.push(next);
-    return false;
+    const any = () => rest.pop();
+    return [
+      [[YOU, path[0]], [path[1], any()], [path[2], any()], [path[3], any()], [any(), any()]],
+      [[any(), any()], [any(), any()], [path[4], any()], [any(), any()], [any(), any()]],
+    ];
+  }
+
+  // Quarter mile and the time to leave the line together: the lower of two wins the races you are not in.
+  const slowness = (id) => etOf(id) + DATA.RIVAL[id].react;
+  const winner = (a, b) => (a === YOU ? a : b === YOU ? b : slowness(a) <= slowness(b) ? a : b);
+
+  // Every column of one side, from its ten drivers to its finalist.
+  function columns(matches) {
+    const cols = [matches.flat()];
+    for (const links of LINKS) {
+      const last = cols[cols.length - 1];
+      cols.push(links.map((l) => l.map((i) => last[i]).reduce(winner)));
+    }
+    return cols;
   }
 
   // A saved cup is only kept if it still makes sense.
   function cleanCup(cup, cars) {
-    if (!cup || !CUPS[cup.cls] || !cars.some((c) => c.uid === cup.uid) || !Array.isArray(cup.rounds)) return null;
-    const fine = cup.rounds.length >= 1 && cup.rounds.length <= 3 && cup.rounds.every((field, i) => Array.isArray(field) && field.length === 8 >> i && field.includes('me') && field.every((id) => id === 'me' || DATA.RIVAL[id]));
-    return fine ? { cls: cup.cls, uid: cup.uid, rounds: cup.rounds.map((f) => f.slice()) } : null;
+    if (!cup || !CUPS[cup.cls] || !cars.some((c) => c.uid === cup.uid)) return null;
+    // An entry saved before this bracket was paid for, so it starts at the first race.
+    const round = cup.bracket ? cup.round : 0;
+    return Number.isInteger(round) && round >= 0 && round < CUP_SIZE ? { cls: cup.cls, uid: cup.uid, round, bracket: true } : null;
   }
 
-  // After a cup race: the winner goes through, anyone else is out. The cash is returned, not added.
-  function cupResult(save, won, rng) {
-    const cup = save.cup, { cls } = cup, round = cupRound(cup), final = cupField(cup).length === 2;
+  // After a cup race: the winner goes on to the next driver, anyone else is out. The cash is returned, not added.
+  function cupResult(save, won) {
+    const { cls, round } = save.cup, last = round === CUP_SIZE - 1;
     if (!won) {
       save.cup = null;
-      return { state: 'out', cls, round, cash: final ? CUPS[cls].fee : 0 };
+      return { state: 'out', cls, round, cash: last ? CUPS[cls].fee : 0 };
     }
-    if (!cupAdvance(cup, rng)) return { state: 'through', cls, round, cash: 0 };
+    if (!last) {
+      save.cup.round++;
+      return { state: 'through', cls, round, cash: 0 };
+    }
     save.cup = null;
     save.crates.legend++;
     if (!save.trophies.includes(cls)) save.trophies.push(cls);
@@ -125,15 +139,22 @@
 
   // ---------- pay ----------
   const STRETCH = { drag: { 201: 0.7, 402: 1, 804: 1.4 }, highway: { 1600: 1, 3200: 1.5, 6400: 2.2 } };
-  // What winning pays: less the second time, more over a longer run.
-  const purse = (driver, beaten, kind, meters) => Math.round(driver.prize * 1.2 * (beaten ? 0.6 : 1) * (STRETCH[kind === 'highway' ? 'highway' : 'drag'][meters] || 1));
+  // Highway money by traffic setting: what one cut-up is worth, and what purses and wagers are multiplied by.
+  const ROAD_PAY = { off: { cut: 0, share: 0 }, light: { cut: 40, share: 0.5 }, normal: { cut: 90, share: 1 }, busy: { cut: 160, share: 1.5 } };
+  const roadPay = (traffic) => ROAD_PAY[traffic] || ROAD_PAY.light;
+  // Cut-ups in a row are worth up to double, and one left to the last moment half as much again.
+  const cutPay = (traffic, combo, late) => Math.round(roadPay(traffic).cut * (1 + Math.min(combo - 1, 10) / 10) * (late ? 1.5 : 1));
+  // What winning pays: less the second time, more over a longer run, and on the highway by the traffic.
+  const purse = (driver, beaten, kind, meters, traffic) => Math.round(driver.prize * 1.2 * (beaten ? 0.6 : 1)
+    * (STRETCH[kind === 'highway' ? 'highway' : 'drag'][meters] || 1) * (kind === 'highway' ? roadPay(traffic).share : 1));
 
   // XP for one race. Every race run to an end earns something.
   function raceXp(r, cfg) {
     if (r.reason === 'quit') return 0;
-    if (cfg.mode === 'cruise') return Math.max(10, Math.round(r.distance / 40 + r.nearCount * 3 + r.escapes * 80 + r.duelsWon * 60));
+    // Distance counts for nothing on an empty road.
+    if (cfg.mode === 'cruise') return Math.max(10, Math.round((r.traffic === 'off' ? 0 : r.distance / 40) + r.cuts * 3 + r.escapes * 80 + r.duelsWon * 60));
     if (!r.win) return r.reason !== 'finish' ? 10 : cfg.rival ? 25 : 15;
-    if (cfg.cup) return 70 + CLASSES.indexOf(cfg.cup.cls) * 25 + cfg.cup.round * 20 + (cfg.cup.round === 2 ? 150 : 0);
+    if (cfg.cup) return 70 + CLASSES.indexOf(cfg.cup.cls) * 25 + cfg.cup.round * 8 + (cfg.cup.round === CUP_SIZE - 1 ? 150 : 0);
     const at = DATA.RIVALS.findIndex((x) => x.id === cfg.rival.id);
     if (cfg.pinks) return 100 + at * 30;
     const rung = cfg.mode === 'drag' && ladderOf(cfg.rival.id);
@@ -188,16 +209,15 @@
     look(save, table, car, o) {
       const list = [];
       for (const [key, look] of Object.entries(o.looks)) {
-        // Photo kits are bought in the garage: they only go on one car.
-        if (key === 'decalColor' || key === 'photoKit') continue;
+        if (key === 'decalColor') continue;
         for (const it of look.items) if (it.price > 0 && it.price <= table.look && !car.looks.includes(key + ':' + it.v) && !(key === 'paint' && it.v === DATA.CAR[car.build.carId].color)) list.push({ key, it, label: look.label });
       }
       if (!list.length) return null;
       const { key, it, label } = pickFrom(list, o.rng);
       car.looks.push(key + ':' + it.v);
-      // On-off items already say what they are; a colour has no name of its own.
+      // A colour has no name of its own.
       const name = !it.name ? ({ paint: 'Paint', rim: 'Rim', caliper: 'Caliper', glow: 'Underglow', xenon: 'Headlight' }[key] || label) + ' colour'
-        : ['widebody', 'skirt', 'carbon'].includes(key) ? it.name : it.name + ' ' + label.toLowerCase();
+        : it.name + ' ' + label.toLowerCase();
       return { kind: 'look', key, v: it.v, rarity: RARITY[it.price >= 2500 ? 1 : 0], name, sub: 'Style for your ' + DATA.CAR[car.build.carId].model };
     },
     engine(save, table, car, o) {
@@ -209,11 +229,12 @@
       return { kind: 'engine', id: e.id, rarity: RARITY[e.price >= 30000 ? 3 : 2], name: e.name, sub: 'Engine for your ' + DATA.CAR[car.build.carId].model };
     },
     car(save, table, car, o) {
+      if (save.cars.length >= DATA.MAX_CARS) return null;
       const list = DATA.CARS.filter((c) => c.price <= table.car && !save.cars.some((x) => x.build.carId === c.id));
       if (!list.length) return null;
       const c = pickFrom(list, o.rng);
       const uid = 'w' + Date.now().toString(36);
-      save.cars.push({ uid, build: PHYS.newBuild(c.id), owned: {}, engines: [], engineParts: {}, looks: [], blown: false, dyno: {} });
+      save.cars.push({ uid, build: PHYS.newBuild(c.id), owned: {}, engines: [], engineParts: {}, looks: [], blown: false, dyno: {}, dynoBefore: {} });
       return { kind: 'car', carId: c.id, uid, rarity: 'legendary', name: c.name, sub: 'A new car in your garage' };
     },
   };
@@ -235,6 +256,6 @@
     return Object.assign(PRIZES.cash(save, table, car, opts), { crate: type });
   }
 
-  G.CAREER = { CRATE_XP, CRATE_TYPES, CUPS, ROUNDS, TABLES, CLASSES, classOf, etOf, levelOf, xpAt, gainXp, crateCount, ladderOf, rungOpen, rungsCleared, rungXp, newCup, cupRound, cupField, cupFoe, cupDriver, cupAdvance, cleanCup, cupResult, purse, raceXp, applies, openCrate, carFactor, partPrice, engineCost, lookPrice };
+  G.CAREER = { CRATE_XP, CRATE_TYPES, CUPS, CUP_SIZE, TABLES, CLASSES, classOf, etOf, levelOf, xpAt, gainXp, crateCount, ladderOf, rungOpen, rungsCleared, rungXp, YOU, LINKS, newCup, cupPath, cupFoe, bracket, columns, cleanCup, cupResult, purse, roadPay, cutPay, raceXp, applies, openCrate, carFactor, partPrice, engineCost, lookPrice };
 })(typeof module === 'object' ? require('./physics.js') : window.G);
 if (typeof module === 'object') module.exports = require('./physics.js');

@@ -1,315 +1,473 @@
 /*
- * The garage: a lit workshop with the current car in it. Fixtures in the room are the menu;
- * `spots(W)` says where they are so the UI can lay buttons over them.
+ * The garage: the Redline lot by the beach. Every car you own stands on it: eight in the bays outside,
+ * two up on the workshop lifts and two parked under them. The sea rolls, the palms and planters move
+ * in the wind and gulls fly over.
+ *
+ * Positions are in pixels of the picture (1672 x 941). `layout` turns them into screen positions, so
+ * that the UI can lay buttons over the cars.
  */
 (function (G) {
   'use strict';
   const { RENDER } = G;
   const { canvas, linear, radial } = RENDER;
-  const WALL = 228, TAU = Math.PI * 2;
+  const TAU = Math.PI * 2;
 
-  // Fixtures hang off the left edge, the middle or the right edge, so any phone width works.
-  function spots(W) {
-    const mid = W / 2;
-    // On a narrow phone the dealer sign reaches under the neon, so the shop's label moves above it.
-    const tight = W < 740;
-    return {
-      race: { x: 14, y: 76, w: 156, h: 66, label: 'Race', go: 'race' },
-      shop: { x: mid - 78, y: tight ? 24 : 40, w: 120, h: 61, label: 'Parts shop', go: 'shop', top: tight },
-      engine: { x: 34, y: 172, w: 128, h: 92, label: 'Engine room', go: 'bench', top: true },
-      dealer: { x: Math.max(186, mid - 186), y: 74, w: 122, h: 78, label: 'Dealer', go: 'dealer' },
-      style: { x: Math.min(W - 328, mid + 62), y: 80, w: 112, h: 90, label: 'Style', go: 'paint' },
-      tune: { x: W - 206, y: 142, w: 98, h: 108, label: 'Tuning', go: 'tune', top: true },
-      dyno: { x: W - 100, y: 66, w: 92, h: 162, label: 'Dyno', go: 'dyno' },
-    };
+  const PIC = { w: 1672, h: 941 };
+  // Rows that stay on screen on the widest phones: the sign down to the front row of cars.
+  const KEEP = { top: 135, bottom: 908 };
+  const REF = 460; // cm: a car this long is drawn at the length its space gives
+
+  // Middle of the painted line along the drive, on row y: the noses stop just short of it.
+  const DRIVE = { 1: (y) => 682 - 0.5654 * (y - 510), '-1': (y) => 988 + 0.5654 * (y - 510) };
+  // The four bays on each side, front first: where the tyres stand and how long a car is drawn there.
+  const BAYS = [[896, 500], [766, 450], [656, 405], [563, 362]];
+  // The two workshop lifts.
+  const LIFTS = [{ x: 660, face: 1 }, { x: 1117, face: -1 }];
+  const FLOOR = 456, RAISED = 394, INDOOR = 190;
+
+  // In the order they fill: front bays first, where a car shows best, then up on the lifts, then under them.
+  const SPOTS = [
+    ...BAYS.flatMap(([ground, long]) => [{ ground, long, face: 1 }, { ground, long, face: -1 }]),
+    ...LIFTS.map((l, i) => ({ ground: RAISED, long: INDOOR, face: l.face, x: l.x, lift: i })),
+    ...LIFTS.map((l, i) => ({ ground: FLOOR, long: INDOOR, face: l.face, x: l.x, under: i })),
+  ];
+  const MAX = SPOTS.length;
+  const UP = BAYS.length * 2; // the first lift's place in that order
+
+  // The palm crowns cut from the picture: their place in the atlas, where they were, and what they sway about.
+  const CROWNS = [
+    { from: [0, 0, 413, 264], at: [0, 0], pivot: [137, 75], swing: 0.04, beat: 1, phase: 0 },
+    { from: [417, 0, 178, 136], at: [81, 148], pivot: [167, 232], swing: 0.075, beat: 1.35, phase: 1.7 },
+    { from: [599, 0, 281, 292], at: [1391, 0], pivot: [1610, 113], swing: 0.042, beat: 0.9, phase: 3.1 },
+    { from: [884, 0, 162, 139], at: [1468, 176], pivot: [1563, 261], swing: 0.08, beat: 1.5, phase: 4.4 },
+  ];
+  // The two stretches of sea and the two planters: where each starts in its atlas and where it belongs.
+  const SEA = [{ from: 0, at: [0, 367], size: [270, 62] }, { from: 274, at: [1288, 367], size: [365, 70] }];
+  const BUSHES = [
+    { from: 0, at: [0, 427], size: [353, 204], foot: (x) => 485 + (346 - x) / 1.87 },
+    { from: 357, at: [1280, 425], size: [392, 205], foot: (x) => 485 + (x - 1310) / 1.95 },
+  ];
+
+  // Gulls crossing the sky. y is counted down from the top of what is on screen; way: 1 flies right.
+  const CROSSING = [
+    { x: 1290, y: 58, span: 54, speed: 46, way: -1, phase: 0 },
+    { x: 1355, y: 34, span: 42, speed: 44, way: -1, phase: 2.1 },
+    { x: 1250, y: 96, span: 34, speed: 41, way: -1, phase: 4.2 },
+    { x: 260, y: 150, span: 62, speed: 62, way: 1, phase: 1.2 },
+    { x: 700, y: 46, span: 28, speed: 30, way: 1, phase: 3.3 },
+  ];
+  // And some wheeling over the beach on each side of the building: centre, reach and turns per second.
+  const WHEELING = [
+    { x: 190, y: 120, rx: 150, ry: 42, turn: 0.085, span: 40, phase: 0.4 },
+    { x: 150, y: 150, rx: 100, ry: 30, turn: -0.11, span: 28, phase: 2.6 },
+    { x: 1490, y: 140, rx: 140, ry: 38, turn: -0.075, span: 44, phase: 1.9 },
+    { x: 1540, y: 100, rx: 90, ry: 26, turn: 0.12, span: 24, phase: 5 },
+  ];
+
+  // How the picture covers a w x h area: scaled to fill it, keeping the sign and the front row in sight.
+  function view(w, h) {
+    const k = Math.min(Math.max(w / PIC.w, h / PIC.h), h / (KEEP.bottom - KEEP.top));
+    const x = (w - PIC.w * k) / 2, y = Math.max(h - PIC.h * k, -KEEP.top * k);
+    return { k, x, y, from: Math.max(0, -x / k), to: Math.min(PIC.w, (w - x) / k) };
   }
 
-  let speckle = null;
-  function grain(c, x, y, w, h, alpha) {
-    if (!speckle) {
-      speckle = canvas(128, 128);
-      const s = speckle.getContext('2d');
-      for (let i = 0; i < 1500; i++) {
-        s.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,.5)' : 'rgba(0,0,0,.6)';
-        s.fillRect(Math.random() * 128, Math.random() * 128, Math.random() * 2 + 0.4, Math.random() * 1.6 + 0.4);
-      }
+  // Gives every car without a space of its own the first free one. Any past twelve wait in storage.
+  function park(cars, current) {
+    const taken = new Set();
+    for (const car of cars) {
+      if (car.spot >= 0 && car.spot < MAX && !taken.has(car.spot)) taken.add(car.spot);
+      else delete car.spot;
     }
-    c.save();
-    c.globalAlpha = alpha;
-    c.fillStyle = c.createPattern(speckle, 'repeat');
-    c.fillRect(x, y, w, h);
-    c.restore();
+    let next = 0;
+    for (const car of cars) {
+      if (car.spot !== undefined) continue;
+      while (taken.has(next)) next++;
+      if (next >= MAX) break;
+      car.spot = next;
+      taken.add(next);
+    }
+    // The car you are in is never the one in storage.
+    if (current && current.spot === undefined) {
+      const out = cars.filter((c) => c.spot !== undefined).pop();
+      current.spot = out.spot;
+      delete out.spot;
+    }
+    // A car left under an empty lift goes up on it.
+    LIFTS.forEach((lift, i) => {
+      const under = cars.find((c) => c.spot === UP + LIFTS.length + i);
+      if (under && !cars.some((c) => c.spot === UP + i)) under.spot = UP + i;
+    });
   }
 
-  const box = (c, x, y, w, h, style, edge) => {
-    c.fillStyle = style; c.fillRect(x, y, w, h);
-    if (edge) { c.strokeStyle = edge; c.lineWidth = 1; c.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1); }
-  };
-  const shadowUnder = (c, x, y, rx, ry, a) => {
-    c.save(); c.translate(x, y); c.scale(rx, ry);
-    c.fillStyle = radial(c, 0, 0, 0, 1, [[0, `rgba(0,0,0,${a})`], [1, 'rgba(0,0,0,0)']]);
-    c.fillRect(-1, -1, 2, 2); c.restore();
-  };
-  const text = (c, t, x, y, size, color, align) => {
-    c.font = `800 ${size}px "Saira Condensed", sans-serif`;
-    c.textAlign = align || 'center'; c.textBaseline = 'middle';
-    c.fillStyle = color; c.fillText(t, x, y);
-  };
+  // Where a car stands, in the picture: its left end, the ground, its scale (px per cm) and length.
+  function stand(car, v) {
+    const spot = SPOTS[car.spot], geo = G.GEO[car.build.carId];
+    const s = spot.long / REF, long = geo.L * s;
+    let x = spot.x ? spot.x - long / 2 : DRIVE[spot.face](spot.ground) + (spot.face > 0 ? -long - 14 : 14);
+    // On a narrow phone the sides of the picture are off screen: nose in a little further.
+    x = Math.max(v.from + 6, Math.min(v.to - 6 - long, x));
+    return { car, x, ground: spot.ground, s, long, tall: geo.H * s, face: spot.face, lift: spot.lift, under: spot.under };
+  }
 
-  function walls(c, W, H, k) {
-    // Block wall.
-    box(c, 0, 0, W, WALL, linear(c, 0, 0, 0, WALL, [[0, '#14171f'], [0.35, '#343b4b'], [1, '#232834']]));
-    c.strokeStyle = 'rgba(0,0,0,.34)'; c.lineWidth = 1.2;
-    for (let row = 0, y = 46; y < WALL; row++, y += 20) {
-      c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke();
-      for (let x = (row % 2) * 24; x < W; x += 48) { c.beginPath(); c.moveTo(x, y); c.lineTo(x, y + 20); c.stroke(); }
-    }
-    grain(c, 0, 40, W, WALL - 40, 0.16);
-    box(c, 0, WALL - 34, W, 34, 'rgba(10,12,18,.55)');
-    box(c, 0, WALL - 35, W, 2, '#b3121d');
+  const parked = (cars, v) => cars.filter((c) => c.spot !== undefined).map((c) => stand(c, v)).sort((a, b) => a.ground - b.ground);
 
-    // Steel truss and lamps.
-    box(c, 0, 0, W, 26, '#0d0f15');
-    c.strokeStyle = '#2b303d'; c.lineWidth = 3;
-    c.beginPath();
-    for (let x = -20; x < W + 40; x += 40) { c.moveTo(x, 26); c.lineTo(x + 20, 4); c.lineTo(x + 40, 26); }
-    c.stroke();
-    box(c, 0, 24, W, 4, '#3a4050'); box(c, 0, 2, W, 3, '#3a4050');
-    for (const fx of [0.2, 0.5, 0.8]) {
-      const x = W * fx;
-      box(c, x - 46, 30, 92, 9, '#1a1d26', '#4a5162');
-      c.save(); c.shadowColor = '#cfe2ff'; c.shadowBlur = 18 * k; box(c, x - 42, 37, 84, 3.4, '#f2f8ff'); c.restore();
-      c.save(); c.globalCompositeOperation = 'lighter';
-      c.fillStyle = linear(c, 0, 40, 0, WALL, [[0, 'rgba(170,200,255,.17)'], [1, 'rgba(170,200,255,0)']]);
-      c.beginPath(); c.moveTo(x - 42, 40); c.lineTo(x + 42, 40); c.lineTo(x + 124, WALL); c.lineTo(x - 124, WALL); c.fill();
+  /* Screen rectangles of the parked cars, back ones first, for the buttons over them. */
+  function layout(w, h, cars) {
+    const v = view(w, h);
+    return parked(cars, v).map((p) => ({ car: p.car, x: v.x + p.x * v.k, y: v.y + (p.ground - p.tall) * v.k, w: p.long * v.k, h: (p.tall + 6) * v.k }));
+  }
+
+  // Draws in picture pixels on a canvas `dpr` device pixels to the screen pixel.
+  const frameFor = (c, v, dpr) => c.setTransform(dpr * v.k, 0, 0, dpr * v.k, dpr * v.x, dpr * v.y);
+
+  // A picture narrower than the screen carries on to each side as its own reflection.
+  function sides(c, v, paint) {
+    paint();
+    if (v.x <= 0.5) return;
+    for (const edge of [0, PIC.w]) {
+      c.save();
+      c.translate(2 * edge, 0);
+      c.scale(-1, 1);
+      paint();
       c.restore();
     }
   }
 
-  function floor(c, W, H) {
-    box(c, 0, WALL, W, H - WALL, linear(c, 0, WALL, 0, H, [[0, '#3b414e'], [0.4, '#2a2f3a'], [1, '#13151c']]));
-    grain(c, 0, WALL, W, H - WALL, 0.2);
-    c.strokeStyle = 'rgba(0,0,0,.3)'; c.lineWidth = 1;
-    for (let i = -7; i <= 7; i++) { c.beginPath(); c.moveTo(W / 2 + i * 74, WALL); c.lineTo(W / 2 + i * 190, H); c.stroke(); }
-    // Painted bay.
-    c.strokeStyle = 'rgba(232,180,0,.75)'; c.lineWidth = 3;
-    c.beginPath(); c.moveTo(W * 0.2, WALL + 16); c.lineTo(W * 0.72, WALL + 16); c.lineTo(W * 0.8, H - 14); c.lineTo(W * 0.11, H - 14); c.closePath(); c.stroke();
-    // Gloss: the lamps reflected in sealed concrete.
-    c.save(); c.globalCompositeOperation = 'lighter';
-    for (const fx of [0.2, 0.5, 0.8]) {
-      c.save(); c.translate(W * fx, WALL + 42); c.scale(1, 0.22);
-      c.fillStyle = radial(c, 0, 0, 0, 120, [[0, 'rgba(190,215,255,.2)'], [1, 'rgba(190,215,255,0)']]);
-      c.fillRect(-130, -130, 260, 260); c.restore();
-    }
-    c.restore();
+  // ---------- the lifts ----------
+  const RED = '#e2121d', DARK = '#93070f', INK = '#17090b', YELLOW = '#ffcf14';
+  const POST = 46; // each post stands this far from the middle of its lift
+  const HEAD = 322; // the tops of the posts, clear of a raised car's roof
+
+  function block(c, x, y, w, h, fill) {
+    c.fillStyle = fill;
+    c.fillRect(x, y, w, h);
+    c.lineWidth = 1.4;
+    c.strokeStyle = INK;
+    c.strokeRect(x, y, w, h);
   }
 
-  // Roll-up door, half open onto the street at night.
-  function door(c, s, k) {
-    const { x, w } = s, top = 56;
-    box(c, x - 6, top - 6, w + 12, WALL - top + 6, '#171a22', '#4a5162');
-    const open = 74;
-    box(c, x, WALL - open, w, open, linear(c, 0, WALL - open, 0, WALL, [[0, '#0b1230'], [0.6, '#3a2a52'], [1, '#141018']]));
-    for (let i = 0; i < 9; i++) {
-      const bw = 12 + ((i * 7) % 9), bh = 14 + ((i * 23) % 34), bx = x + i * (w / 9);
-      box(c, bx, WALL - 22 - bh, bw, bh + 4, '#0a0c16');
-      for (let j = 0; j < bh - 6; j += 7) if ((i + j) % 3) box(c, bx + 3, WALL - 20 - bh + j, 2.4, 2.4, j % 2 ? '#ffd27a' : '#8fd4ff');
+  // The two posts of a lift and the bar across their tops, behind whatever is on it.
+  function posts(c, lift) {
+    block(c, lift.x - POST, HEAD + 4, POST * 2, 5, DARK);
+    for (const side of [-1, 1]) {
+      const x = lift.x + side * POST;
+      c.fillStyle = 'rgba(226,18,29,.22)';
+      c.fillRect(x - 6, FLOOR, 12, 14);
+      block(c, x - 12, FLOOR - 4, 24, 5, DARK);
+      block(c, x - 7, HEAD, 14, FLOOR - 4 - HEAD, linear(c, x - 7, 0, x + 7, 0, [[0, DARK], [0.35, RED], [0.75, '#ff3a44'], [1, DARK]]));
+      c.fillStyle = '#fff';
+      c.fillRect(x - 1.5, HEAD + 9, 3, 6);
     }
-    box(c, x, WALL - 22, w, 22, '#15161c');
-    box(c, x, WALL - 11, w, 1.6, '#e8b400');
-    for (let y = top; y < WALL - open; y += 11) {
-      box(c, x, y, w, 10, linear(c, 0, y, 0, y + 10, [[0, '#8a93a6'], [0.35, '#59616f'], [1, '#30353f']]));
-    }
-    box(c, x, WALL - open - 3, w, 5, '#c3cad6');
-    hazard(c, x, WALL - open + 2, w, 4);
-    c.save(); c.shadowColor = '#2ee6a0'; c.shadowBlur = 10 * k; box(c, x + w - 14, top + 4, 7, 7, '#2ee6a0'); c.restore();
   }
 
-  function hazard(c, x, y, w, h) {
+  // The carriages and their arms: resting on the floor, or up under a car's sills at row y.
+  function arms(c, lift, y) {
+    for (const side of [-1, 1]) {
+      const x = lift.x + side * POST, end = x - side * 28;
+      block(c, x - 8, y - 4, 16, 15, DARK);
+      block(c, Math.min(x, end), y + 2, 28, 6, YELLOW);
+      block(c, end - 7, y - 1, 14, 5, '#1d1f25');
+    }
+  }
+
+  // ---------- the cars ----------
+  const tagSize = (p) => Math.max(11, p.tall * 0.24);
+
+  // glow: the ground row the picked car's ring lies on, if there is floor to see it on.
+  function parkedCar(c, p, selected, glow) {
+    const mid = p.x + p.long / 2;
+    if (selected && glow) {
+      c.save();
+      c.translate(mid, glow);
+      c.scale(p.long * 0.66, p.long * 0.14);
+      c.fillStyle = radial(c, 0, 0, 0, 1, [[0, 'rgba(255,214,64,.95)'], [0.62, 'rgba(255,60,60,.6)'], [1, 'rgba(255,40,60,0)']]);
+      c.fillRect(-1, -1, 2, 2);
+      c.restore();
+    }
     c.save();
-    c.beginPath(); c.rect(x, y, w, h); c.clip();
-    box(c, x, y, w, h, '#e8b400');
-    c.fillStyle = '#15161a';
-    for (let i = x - h; i < x + w + h; i += 9) { c.beginPath(); c.moveTo(i, y + h); c.lineTo(i + h, y); c.lineTo(i + h + 4.5, y); c.lineTo(i + 4.5, y + h); c.fill(); }
+    if (p.face < 0) { c.translate(2 * mid, 0); c.scale(-1, 1); }
+    RENDER.drawCar(c, p.car.build, { x: p.x, ground: p.ground, s: p.s, spin: 0.3, driver: selected, mirrored: p.face < 0 });
     c.restore();
-  }
-
-  function neon(c, W, k) {
-    const x = W / 2 - 18, y = 62;
-    c.save();
-    c.font = 'italic 800 31px "Saira Condensed", sans-serif';
+    if (!p.car.blown) return;
+    const size = tagSize(p), y = p.ground - p.tall - size;
+    c.fillStyle = '#c8102e';
+    c.fillRect(mid - size * 2, y - size * 0.75, size * 4, size * 1.4);
+    c.fillStyle = '#fff';
+    c.font = `800 ${size}px "Saira Condensed", sans-serif`;
     c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.shadowColor = '#ff2e45'; c.shadowBlur = 20 * k;
-    c.fillStyle = '#ffd9de'; c.fillText('REDLINE', x, y);
-    c.fillText('REDLINE', x, y);
-    c.shadowColor = '#37c8ff';
-    box(c, x - 54, y + 17, 108, 2.4, '#d6f4ff');
-    c.restore();
+    c.fillText('BLOWN', mid, y);
   }
 
-  function pegboard(c, x, y) {
-    box(c, x, y, 112, 70, '#4a3f33', '#201a14');
-    c.fillStyle = 'rgba(0,0,0,.42)';
-    for (let i = x + 6; i < x + 108; i += 8) for (let j = y + 6; j < y + 66; j += 8) c.fillRect(i, j, 1.6, 1.6);
-    c.lineCap = 'round';
-    const tool = (path, width, color) => {
-      c.save(); c.translate(1.5, 2); c.strokeStyle = 'rgba(0,0,0,.45)'; c.lineWidth = width; c.stroke(path); c.restore();
-      c.strokeStyle = color || '#c3cad6'; c.lineWidth = width; c.stroke(path);
-    };
-    for (let i = 0; i < 6; i++) {
-      const wx = x + 11 + i * 9, len = 46 - i * 5;
-      tool(new Path2D(`M ${wx} ${y + 12} L ${wx} ${y + 12 + len}`), 3);
-      tool(new Path2D(`M ${wx - 3} ${y + 7} Q ${wx - 4} ${y + 13} ${wx} ${y + 13} Q ${wx + 4} ${y + 13} ${wx + 3} ${y + 7}`), 2.4);
-    }
-    tool(new Path2D(`M ${x + 76} ${y + 14} L ${x + 76} ${y + 52}`), 4.4, '#8a5a34');
-    tool(new Path2D(`M ${x + 68} ${y + 13} L ${x + 86} ${y + 13}`), 8, '#8d95a5');
-    tool(new Path2D(`M ${x + 96} ${y + 16} L ${x + 96} ${y + 40}`), 5, '#b3121d');
-    tool(new Path2D(`M ${x + 96} ${y + 40} L ${x + 96} ${y + 56}`), 2.4);
+  function allCars(c, spots, selected) {
+    LIFTS.forEach((lift, i) => {
+      const up = spots.find((p) => p.lift === i);
+      if (!up) { arms(c, lift, FLOOR - 9); return; }
+      const open = !spots.some((p) => p.under === i);
+      if (open) {
+        c.fillStyle = 'rgba(0,0,0,.3)';
+        c.beginPath(); c.ellipse(lift.x, FLOOR - 2, up.long * 0.46, 7, 0, 0, TAU); c.fill();
+      }
+      parkedCar(c, up, up.car === selected, open && FLOOR - 2);
+      arms(c, lift, up.ground - 12); // the pads meet the sills, so the wheels hang just below
+    });
+    for (const p of spots) if (p.lift === undefined) parkedCar(c, p, p.car === selected, p.ground);
   }
 
-  // Wall screen showing the dealer's stock.
-  function screen(c, s, k) {
-    const { x, y, w, h } = s;
-    box(c, x + w / 2 - 6, y - 8, 12, 9, '#0d0f15');
-    box(c, x, y, w, h, '#07080c', '#5b6478');
-    c.save(); c.shadowColor = '#2f7bff'; c.shadowBlur = 14 * k;
-    box(c, x + 4, y + 4, w - 8, h - 8, linear(c, x, y, x + w, y + h, [[0, '#10275c'], [1, '#0a1430']]));
-    c.restore();
-    text(c, 'CARS FOR SALE', x + w / 2, y + 14, 11, '#fff');
-    for (let i = 0; i < 3; i++) {
-      const cx = x + 10 + i * ((w - 20) / 3), cw = (w - 20) / 3 - 4;
-      box(c, cx, y + 23, cw, h - 34, 'rgba(255,255,255,.1)');
-      const cy = y + 23 + (h - 34) * 0.56;
-      c.fillStyle = ['#ff2e45', '#ffc53d', '#2ee6a0'][i];
-      c.beginPath();
-      c.moveTo(cx + 3, cy + 6); c.quadraticCurveTo(cx + 4, cy - 1, cx + cw * 0.3, cy - 2); c.quadraticCurveTo(cx + cw * 0.5, cy - 10, cx + cw * 0.72, cy - 2); c.quadraticCurveTo(cx + cw - 2, cy, cx + cw - 3, cy + 6);
-      c.fill();
-      for (const wx of [0.24, 0.76]) { c.beginPath(); c.arc(cx + cw * wx, cy + 6, 3.4, 0, TAU); c.fillStyle = '#05060a'; c.fill(); }
-      box(c, cx + 5, y + h - 17, cw - 10, 2.4, '#2ee6a0');
-    }
+  // ---------- still layers ----------
+  // Each is drawn afresh only when something about it changes.
+  const kept = {};
+  function layer(name, key, w, h, v, dpr, paint) {
+    const old = kept[name];
+    if (old && old.key === key) return old.cv;
+    if (old) old.cv.width = old.cv.height = 0; // hands the memory back at once on a phone
+    const cv = canvas(Math.round(w * dpr), Math.round(h * dpr));
+    const c = cv.getContext('2d');
+    paint(c, cv, () => frameFor(c, v, dpr));
+    kept[name] = { key, cv };
+    return cv;
   }
 
-  // Wheel rack and paint cans.
-  function rack(c, s, build) {
-    const { x, y, w, h } = s;
-    for (const sx of [x + 4, x + w - 7]) box(c, sx, y, 3.4, WALL - y, '#8d95a5');
-    for (const sy of [y + 40, y + 84]) box(c, x, sy, w, 4, linear(c, 0, sy, 0, sy + 4, [[0, '#c3cad6'], [1, '#4c525e']]));
-    for (let i = 0; i < 3; i++) {
-      const wx = x + 22 + i * ((w - 44) / 2);
-      c.beginPath(); c.arc(wx, y + 22, 18, 0, TAU); c.fillStyle = '#0a0b0e'; c.fill();
-      RENDER.wheelIcon(c, wx, y + 22, 17, Object.assign({}, build, { wheel: [0, 2, 9][i], rim: ['#d0d4dc', '#c9a13b', '#2a2c33'][i] }));
-    }
-    ['#e01010', '#1c50c8', '#f2c200', '#10a060', '#f4f4ee'].forEach((col, i) => {
-      const px = x + 9 + i * ((w - 18) / 5);
-      box(c, px, y + 62, 14, 22, linear(c, px, 0, px + 14, 0, [[0, '#4c525e'], [0.3, '#eef2f9'], [1, '#6b7280']]), '#111');
-      box(c, px, y + 68, 14, 10, col);
-      box(c, px + 2, y + 58, 10, 4, '#c3cad6');
+  function backdrop(w, h, v, dpr) {
+    const lot = G.ART.get('lot');
+    return layer('back', [w, h, dpr, !!lot].join(), w, h, v, dpr, (c, cv, frame) => {
+      c.fillStyle = linear(c, 0, 0, 0, cv.height, [[0, '#1390f0'], [0.45, '#8fd4f8'], [0.5, '#3a3d46'], [1, '#2a2d34']]);
+      c.fillRect(0, 0, cv.width, cv.height);
+      frame();
+      c.imageSmoothingQuality = 'high';
+      if (lot) sides(c, v, () => c.drawImage(lot, 0, 0, PIC.w, PIC.h));
+      LIFTS.forEach((lift) => posts(c, lift));
     });
   }
 
-  function toolChest(c, s, k) {
-    const { x, w } = s, top = 176;
-    shadowUnder(c, x + w / 2, 254, w * 0.7, 9, 0.7);
-    box(c, x + 3, top, w - 6, 70, linear(c, x, 0, x + w, 0, [[0, '#8c0c18'], [0.3, '#e0262e'], [1, '#7a0a14']]), '#2c0307');
-    for (let i = 0; i < 4; i++) {
-      const dy = top + 6 + i * 15.5;
-      box(c, x + 8, dy, w - 16, 13, 'rgba(0,0,0,.14)', 'rgba(0,0,0,.45)');
-      box(c, x + 14, dy + 3, w - 28, 2.8, linear(c, 0, dy + 3, 0, dy + 6, [[0, '#fff'], [1, '#7d8596']]));
+  function carsLayer(w, h, v, o) {
+    const key = JSON.stringify([w, h, o.dpr, !!G.ART.get('hero-side'), o.selected && o.selected.uid, o.cars.map((c) => [c.spot, c.blown, c.build])]);
+    return layer('cars', key, w, h, v, o.dpr, (c, cv, frame) => {
+      frame();
+      c.imageSmoothingQuality = 'high';
+      allCars(c, parked(o.cars, v), o.selected);
+    });
+  }
+
+  // ---------- what moves ----------
+  // A steady breeze off the sea, with gusts that cross the lot.
+  const gust = (t, x) => 0.65 + 0.35 * Math.sin(t * 0.7 - x / 420) * Math.sin(t * 0.23 + 1.3);
+
+  // Each stretch of sea is built up on its own canvas, then cut to the shape of the water.
+  let swells = null;
+  function roll(atlas, t) {
+    swells = swells || SEA.map((s) => canvas(...s.size));
+    SEA.forEach((s, part) => {
+      const [w, h] = s.size, g = swells[part].getContext('2d');
+      g.globalCompositeOperation = 'source-over';
+      g.clearRect(0, 0, w, h);
+      // Each band of water slides on its own, further the nearer the shore.
+      for (let y = 0; y < h; y += 3) {
+        const slide = Math.sin(t * 1.7 - y * 0.42) * (1 + (y / h) * 4);
+        g.drawImage(atlas, s.from, y, w, 3, slide, y, w, 3);
+      }
+      // Broken lines of surf rolling in to the beach.
+      g.fillStyle = '#fff';
+      for (let k = 0; k < 3; k++) {
+        const age = t * 0.14 + k / 3, run = age % 1, y = h * (0.28 + 0.68 * run), fade = Math.sin(Math.PI * run);
+        for (let x = 0; x < w; x += 5) {
+          const foam = Math.sin(x * 0.061 + k * 2.3) + Math.sin(x * 0.027 + Math.floor(age) * 1.7 - k) - 0.3;
+          if (foam <= 0) continue;
+          g.globalAlpha = fade * Math.min(1, foam);
+          g.beginPath();
+          g.ellipse(x, y + Math.sin(x * 0.05 + k * 2 + t * 1.4) * (1 + run * 2.2), 4.5, 0.7 + run * 1.3, 0, 0, TAU);
+          g.fill();
+        }
+      }
+      g.globalAlpha = 1;
+      // Sun on the water.
+      for (let i = 0; i < 18; i++) {
+        const spark = Math.max(0, Math.sin(t * 2.6 + i * 2.4)) ** 8;
+        const x = (i * 97 + 31) % w, y = 4 + ((i * 53) % Math.round(h * 0.5));
+        g.fillRect(x - 3.5 * spark, y - 0.6, 7 * spark, 1.2);
+        g.fillRect(x - 0.6, y - 2.5 * spark, 1.2, 5 * spark);
+      }
+      g.globalCompositeOperation = 'destination-in';
+      g.drawImage(atlas, s.from, 0, w, h, 0, 0, w, h);
+    });
+  }
+
+  const sea = (c) => SEA.forEach((s, part) => c.drawImage(swells[part], ...s.at));
+
+  /*
+   * The planters lean from their roots. Each row of each column is taken from a little to one side,
+   * more the higher it is, so the plants bend without coming apart.
+   */
+  const PAD = 14; // room for a leaf to lean out past the planter's own edge
+  let beds = null;
+  function plant(atlas) {
+    const src = canvas(atlas.width, atlas.height);
+    const g = src.getContext('2d', { willReadFrequently: true });
+    g.drawImage(atlas, 0, 0);
+    return BUSHES.map((b) => {
+      const [w, h] = b.size, cv = canvas(w + PAD * 2, h);
+      const feet = Array.from({ length: w + PAD * 2 }, (_, i) => b.foot(b.at[0] + i - PAD) - b.at[1]);
+      return { b, cv, feet, from: g.getImageData(b.from, 0, w, h).data, to: cv.getContext('2d').createImageData(w + PAD * 2, h) };
+    });
+  }
+
+  function bend(atlas, t) {
+    beds = beds || plant(atlas);
+    for (const { b, cv, feet, from, to } of beds) {
+      const [w, h] = b.size, wide = cv.width, out = to.data;
+      for (let i = 0; i < wide; i++) {
+        const x = b.at[0] + i - PAD;
+        const lean = 0.055 * gust(t, x) * (0.65 * Math.sin(t * 2.3 + x * 0.019) + 0.35 * Math.sin(t * 4.1 + x * 0.045));
+        for (let y = 0; y < h; y++) {
+          const sx = i - PAD - lean * Math.max(0, feet[i] - y), left = Math.floor(sx), part = sx - left;
+          const o = (y * wide + i) * 4;
+          const a = left >= 0 && left < w ? (y * w + left) * 4 : -1;
+          const n = left + 1 >= 0 && left + 1 < w ? (y * w + left + 1) * 4 : -1;
+          const wa = a < 0 ? 0 : (from[a + 3] / 255) * (1 - part), wn = n < 0 ? 0 : (from[n + 3] / 255) * part;
+          const alpha = wa + wn;
+          out[o + 3] = alpha * 255;
+          if (!alpha) continue;
+          for (let k = 0; k < 3; k++) out[o + k] = ((a < 0 ? 0 : from[a + k] * wa) + (n < 0 ? 0 : from[n + k] * wn)) / alpha;
+        }
+      }
+      cv.getContext('2d').putImageData(to, 0, 0);
     }
-    box(c, x, top - 6, w, 7, '#1b1d25', '#5b6478');
-    for (const wx of [x + 14, x + w - 14]) { c.beginPath(); c.arc(wx, top + 75, 5.6, 0, TAU); c.fillStyle = '#0a0b0f'; c.fill(); c.beginPath(); c.arc(wx, top + 75, 2, 0, TAU); c.fillStyle = '#8d95a5'; c.fill(); }
-    // Tuning laptop with a fuel map on it.
-    box(c, x + 16, top - 40, w - 32, 33, '#1a1d25', '#5b6478');
-    c.save(); c.shadowColor = '#2ee6a0'; c.shadowBlur = 8 * k; box(c, x + 19, top - 37, w - 38, 27, '#06140f'); c.restore();
-    const cols = ['#1746a8', '#1b8f6a', '#2ee6a0', '#e8c000', '#ff7a1f', '#e0262e'];
-    for (let i = 0; i < 9; i++) for (let j = 0; j < 4; j++) box(c, x + 21 + i * ((w - 43) / 9), top - 34 + j * 5.6, (w - 43) / 9 - 1.2, 4.4, cols[Math.min(5, Math.floor((i + (3 - j)) / 2))]);
-    box(c, x + 10, top - 8, w - 20, 3, '#8d95a5');
   }
 
-  // The door through to the dyno cell, with a window onto the rollers.
-  function dynoDoor(c, s, k) {
-    const { x, w } = s, top = 60;
-    box(c, x - 4, top - 4, w + 8, WALL - top + 4, '#11131a', '#5b6478');
-    box(c, x, top, w, WALL - top, linear(c, x, 0, x + w, 0, [[0, '#2a3040'], [0.5, '#3b4356'], [1, '#232834']]));
-    box(c, x + 10, top + 32, w - 20, 56, '#05070d', '#8d95a5');
-    c.save(); c.beginPath(); c.rect(x + 11, top + 33, w - 22, 54); c.clip();
-    c.strokeStyle = '#ff2e45'; c.lineWidth = 1.6; c.shadowColor = '#ff2e45'; c.shadowBlur = 6 * k;
-    c.beginPath(); c.moveTo(x + 13, top + 76); c.bezierCurveTo(x + 36, top + 74, x + 40, top + 42, x + w - 14, top + 44); c.stroke();
-    c.strokeStyle = '#ffb020'; c.shadowColor = '#ffb020';
-    c.beginPath(); c.moveTo(x + 13, top + 66); c.bezierCurveTo(x + 32, top + 46, x + 56, top + 48, x + w - 14, top + 64); c.stroke();
+  const bushes = (c) => beds.forEach(({ b, cv }) => c.drawImage(cv, b.at[0] - PAD, b.at[1]));
+
+  function palms(c, atlas, t) {
+    for (const p of CROWNS) {
+      const wind = gust(t, p.pivot[0]);
+      const turn = p.swing * wind * (0.72 * Math.sin(t * 1.9 * p.beat + p.phase) + 0.28 * Math.sin(t * 4.6 * p.beat + p.phase * 2));
+      const [px, py] = p.pivot, [sx, sy, sw, sh] = p.from;
+      c.save();
+      c.translate(px, py);
+      c.rotate(turn);
+      // The leaves spread and close as they go, and the whole crown leans with the gust.
+      c.transform(1 + 0.018 * wind * Math.sin(t * 3.1 * p.beat + p.phase), 0, -0.045 * wind, 1, 0, 0);
+      c.drawImage(atlas, sx, sy, sw, sh, p.at[0] - px, p.at[1] - py, sw, sh);
+      c.restore();
+    }
+  }
+
+  // A white gull in flight. flap: wings down (-1) to wings up (1). way: the side its head is on.
+  function gull(c, x, y, span, flap, way) {
+    c.save();
+    c.translate(x, y);
+    c.scale((way * span) / 40, span / 40);
+    const wrist = -4 - flap * 5, tip = -1.5 - flap * 8.5;
+    c.lineJoin = 'round';
+    c.lineCap = 'round';
+    c.lineWidth = 0.9;
+    c.strokeStyle = '#1b3f66';
+    for (const side of [-1, 1]) {
+      c.beginPath();
+      c.moveTo(side * 1, -1.6);
+      c.quadraticCurveTo(side * 5, wrist - 1.2, side * 10, wrist);
+      c.quadraticCurveTo(side * 16, wrist + 0.4, side * 22, tip);
+      c.quadraticCurveTo(side * 15, wrist + 3.2, side * 10, wrist + 3.3);
+      c.quadraticCurveTo(side * 5.5, wrist + 3.4, side * 1, 2.4);
+      c.closePath();
+      c.fillStyle = '#fdfeff';
+      c.fill();
+      c.stroke();
+      // Black tips.
+      c.beginPath();
+      c.moveTo(side * 16, wrist + 0.9);
+      c.quadraticCurveTo(side * 19, wrist + 0.9, side * 22, tip);
+      c.quadraticCurveTo(side * 18.5, wrist + 2.4, side * 15.5, wrist + 2.9);
+      c.closePath();
+      c.fillStyle = '#2b3443';
+      c.fill();
+    }
+    // Tail, body, head and beak.
+    c.fillStyle = '#fdfeff';
+    c.beginPath(); c.moveTo(-2.2, 1); c.lineTo(-7.5, 2.6); c.lineTo(-6.6, 4); c.lineTo(-1.8, 3); c.closePath(); c.fill(); c.stroke();
+    c.beginPath(); c.ellipse(0, 1.2, 3.8, 2.5, -0.12, 0, TAU); c.fill(); c.stroke();
+    c.beginPath(); c.arc(3.6, -0.6, 2, 0, TAU); c.fill(); c.stroke();
+    c.beginPath(); c.moveTo(5.3, -1.1); c.lineTo(8.6, 0); c.lineTo(5.2, 0.5); c.closePath(); c.fillStyle = '#ffa41b'; c.fill();
+    c.fillStyle = '#10141f'; c.beginPath(); c.arc(4.3, -1, 0.55, 0, TAU); c.fill();
     c.restore();
-    for (const rx of [x + 30, x + w - 30]) { c.beginPath(); c.arc(rx, top + 90, 8, Math.PI, 0); c.fillStyle = '#8d95a5'; c.fill(); }
-    hazard(c, x, WALL - 16, w, 9);
-    box(c, x + 8, top + 100, 8, 22, '#c3cad6', '#111');
-    box(c, x + 16, top + 8, w - 32, 17, '#e8b400', '#111');
-    text(c, 'DYNO CELL', x + w / 2, top + 17, 11.5, '#15161a');
-    c.save(); c.shadowColor = '#ff2e45'; c.shadowBlur = 12 * k; c.beginPath(); c.arc(x + w / 2, top - 14, 5, 0, TAU); c.fillStyle = '#ff2e45'; c.fill(); c.restore();
   }
 
-  // The current engine's twin on a stand.
-  function engineStand(c, s, build) {
-    const { x, w } = s;
-    shadowUnder(c, x + w / 2, 268, w * 0.62, 10, 0.75);
-    const red = linear(c, x, 0, x + w, 0, [[0, '#7a0a14'], [0.4, '#d8262e'], [1, '#7a0a14']]);
-    box(c, x + w / 2 - 5, 232, 10, 30, red, '#2c0307');
-    box(c, x + 14, 258, w - 28, 7, red, '#2c0307');
-    box(c, x + 22, 232, w - 44, 6, red, '#2c0307');
-    for (const wx of [x + 18, x + w - 18]) { c.beginPath(); c.arc(wx, 267, 5, 0, TAU); c.fillStyle = '#08090c'; c.fill(); }
-    G.ENGINEVIEW.still(c, x + 2, 160, w - 4, 80, build, true);
+  // A few strong beats, then a glide with the wings held a little raised.
+  function wings(g, t) {
+    const beat = Math.max(0, Math.min(1, Math.sin(t * 0.8 + g.phase) * 2 + 0.6));
+    return beat * Math.sin(t * (10 - g.span / 14) + g.phase) + (1 - beat) * 0.2;
   }
 
-  function extinguisher(c, x) {
-    box(c, x, 186, 15, 38, linear(c, x, 0, x + 15, 0, [[0, '#8c0c18'], [0.35, '#ff4a52'], [1, '#7a0a14']]), '#2c0307');
-    box(c, x + 4, 179, 7, 8, '#1a1d25');
-    box(c, x + 2, 196, 11, 9, '#eef2f9');
+  function gulls(c, t, top) {
+    const span = PIC.w + 160;
+    for (const g of CROSSING) {
+      const x = ((((g.x + g.way * g.speed * t + 80) % span) + span) % span) - 80;
+      const y = top + g.y + Math.sin(t * 0.55 + g.phase) * 16 + Math.sin(t * 1.7 + g.phase) * 4;
+      gull(c, x, y, g.span, wings(g, t), g.way);
+    }
+    for (const g of WHEELING) {
+      const a = t * g.turn * TAU + g.phase;
+      // Bigger on the near side of the circle, smaller on the far one.
+      const size = g.span * (1 + 0.22 * Math.sin(a));
+      gull(c, g.x + g.rx * Math.cos(a), top + g.y + g.ry * Math.sin(a), size, wings(g, t), -Math.sin(a) * g.turn > 0 ? 1 : -1);
+    }
   }
 
-  /* Everything behind the car. */
-  function backdrop(c, W, H, k, build) {
-    const at = spots(W);
-    walls(c, W, H, k);
-    door(c, at.race, k);
-    neon(c, W, k);
-    if (at.style.x - (at.dealer.x + at.dealer.w) > 118) pegboard(c, (at.dealer.x + at.dealer.w + at.style.x) / 2 - 56, 100);
-    screen(c, at.dealer, k);
-    floor(c, W, H);
-    rack(c, at.style, build);
-    dynoDoor(c, at.dyno, k);
-    extinguisher(c, at.dyno.x - 24);
-    toolChest(c, at.tune, k);
-    engineStand(c, at.engine, build);
+  // A bobbing arrow on the roof of the car you are in, above the tag if the engine has blown.
+  function marker(c, p, t) {
+    const size = Math.max(12, p.long * 0.045);
+    const roof = p.ground - p.tall - (p.car.blown ? tagSize(p) * 2 : 0);
+    const x = p.x + p.long / 2, y = roof - size * 0.2 + Math.sin(t * 4) * size * 0.2;
+    c.beginPath();
+    c.moveTo(x - size, y - size); c.lineTo(x + size, y - size); c.lineTo(x, y + size * 0.3);
+    c.closePath();
+    c.fillStyle = '#ff2e45';
+    c.strokeStyle = '#fff';
+    c.lineWidth = size * 0.22;
+    c.lineJoin = 'round';
+    c.stroke();
+    c.fill();
   }
 
-  function draw(cv, build, o) {
+  let raf = 0;
+  /*
+   * Draws the garage on `cv` and keeps it alive until the canvas leaves the page.
+   * o: { dpr, cars (already parked), selected }.
+   */
+  function show(cv, o) {
+    cancelAnimationFrame(raf);
     const w = cv.clientWidth, h = cv.clientHeight;
     if (!w || !h) return;
-    const k = o.dpr;
-    cv.width = Math.round(w * k); cv.height = Math.round(h * k);
-    const c = cv.getContext('2d');
-    c.setTransform(k, 0, 0, k, 0, 0);
-    backdrop(c, w, h, k, build);
-
-    const geo = G.GEO[build.carId];
-    const s = Math.min(Math.min(440, w * 0.55) / (geo.L + 20), 118 / (geo.H + 8));
-    const ground = h - 42;
-    const place = { x: w * 0.49 - (geo.L * s) / 2, ground, s, spin: 0.3 };
-    const off = canvas(cv.width, cv.height);
-    const oc = off.getContext('2d');
-    oc.setTransform(k, 0, 0, k, 0, 0);
-    RENDER.drawCar(oc, build, Object.assign({ shadow: false }, place));
-    c.save();
-    c.globalAlpha = 0.22;
-    c.translate(0, ground * 2 + 1);
-    c.scale(1, -1);
-    c.drawImage(off, 0, 0, w, h);
-    c.restore();
-    c.fillStyle = linear(c, 0, ground + 4, 0, h, [[0, 'rgba(24,27,35,0)'], [1, 'rgba(18,20,27,.92)']]);
-    c.fillRect(0, ground + 4, w, h - ground);
-    RENDER.drawCar(c, build, place);
-    // Soft corners.
-    c.fillStyle = radial(c, w / 2, h * 0.55, h * 0.5, w * 0.66, [[0, 'rgba(0,0,0,0)'], [1, 'rgba(0,0,0,.45)']]);
-    c.fillRect(0, 0, w, h);
+    cv.width = Math.round(w * o.dpr); cv.height = Math.round(h * o.dpr);
+    const c = cv.getContext('2d'), v = view(w, h);
+    const back = backdrop(w, h, v, o.dpr), cars = carsLayer(w, h, v, o);
+    const chosen = o.selected && o.selected.spot !== undefined ? stand(o.selected, v) : null;
+    const top = -v.y / v.k;
+    const draw = (t) => {
+      const water = G.ART.get('sea'), plants = G.ART.get('bushes'), crowns = G.ART.get('palms');
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.drawImage(back, 0, 0);
+      frameFor(c, v, o.dpr);
+      if (water) { roll(water, t); sides(c, v, () => sea(c)); }
+      if (plants) { bend(plants, t); sides(c, v, () => bushes(c)); }
+      // The cars stand in front of the planters.
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.drawImage(cars, 0, 0);
+      frameFor(c, v, o.dpr);
+      if (crowns) sides(c, v, () => palms(c, crowns, t));
+      gulls(c, t, top);
+      if (chosen) marker(c, chosen, t);
+    };
+    let last = performance.now();
+    const frame = (now) => {
+      if (!cv.isConnected) return;
+      raf = requestAnimationFrame(frame);
+      // Thirty a second is smooth enough and easy on the battery. Nothing is painted under a race.
+      if (now - last < 30 || cv.closest('[hidden]')) return;
+      last = now;
+      draw(now / 1000);
+    };
+    draw(last / 1000);
+    raf = requestAnimationFrame(frame);
   }
 
-  G.GARAGE = { draw, spots };
+  G.GARAGE = { show, layout, park, MAX, clear: () => { for (const name of Object.keys(kept)) delete kept[name]; } };
 })(window.G);

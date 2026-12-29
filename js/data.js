@@ -77,7 +77,7 @@
     C('r35', 'Nissan', 'GT-R R35', 420000, 'vr38', 1750, 'AWD', 0.66, [4.06, 2.30, 1.59, 1.25, 1.0, 0.80], 3.70, '#8a9098', B(21, 79, 22, 18, 62, 49, 32, 10, 16, 16, 18, 8, 2)),
     C('f458', 'Ferrari', '458 Italia', 850000, 'f136', 1480, 'RWD', 0.68, [3.08, 2.19, 1.63, 1.29, 1.03, 0.84, 0.69], 5.14, '#e01010', B(21, 79, 27, 21, 64, 49, 39, 13, 14, 18, 20, 8)),
     C('aventador', 'Lamborghini', 'Aventador LP700', 1600000, 'l539', 1690, 'AWD', 0.69, GSUPER, 3.20, '#f55a06', B(21, 79, 28, 23, 68, 49, 37, 14, 12, 18, 19, 8, 1)),
-    C('chiron', 'Bugatti', 'Chiron', 5500000, 'w16', 1995, 'AWD', 0.74, [3.20, 2.20, 1.65, 1.30, 1.05, 0.86, 0.71], 3.10, '#14307a', B(21, 79, 24, 20, 64, 52, 37, 11, 17, 17, 18, 8)),
+    C('chiron', 'Bugatti', 'Chiron', 5500000, 'w16', 1995, 'AWD', 0.74, [3.20, 2.20, 1.65, 1.30, 1.05, 0.86, 0.71], 3.10, '#0f8cfb', B(21, 79, 24, 20, 64, 52, 37, 11, 17, 17, 18, 8)),
   ];
 
   // Each part: levels[0] is stock. price and desc are for that level.
@@ -171,7 +171,7 @@
     P('awd', 'drive', 'AWD conversion', ['Factory', 'AWD kit'], [0, 9000], 'Power to all four wheels. Adds 70 kg.',
       ['As built.', 'Transfer case and front differential.']),
 
-    P('tires', 'chassis', 'Tires', ['Street', 'Sport', 'Semi-slick', 'Drag radial'], [0, 800, 2200, 4800], 'Grip.',
+    P('tires', 'chassis', 'Tires', ['Street', 'Sport', 'Race', 'Drag'], [0, 800, 2200, 4800], 'Grip.',
       ['All season.', 'Sticky street.', 'Track rubber.', 'Soft sidewalls for launches.']),
     P('weight', 'chassis', 'Weight reduction', ST, [0, 1000, 3200, 8000], 'Lighter car.',
       ['Full interior.', 'Rear seats out.', 'Stripped.', 'Carbon panels.']),
@@ -215,7 +215,7 @@
 
   /*
    * Drag racing is by rating class. Each class has a ladder, easiest first, whose last driver is the
-   * class champion, and a few more who only turn up for the cup. The rivals above keep their places.
+   * class champion. The rivals above keep their places.
    */
   const D = (id, name, car, parts, react, prize) => ({ id, name, car, parts, react, prize });
   const rival = (id) => RIVALS.find((r) => r.id === id);
@@ -236,16 +236,97 @@
     X: [rival('r10'), rival('r11'), D('x3', 'Big Block Bruno', 'camaro', full(4), 0.16, 55000), rival('r12'),
       D('x5', 'Venom Vera', 'viper', Object.assign(full(4), { nitrous: 2, weight: 3 }), 0.13, 90000), rival('r13')],
   };
-  const CUP_EXTRAS = {
-    D: [D('dk1', 'Slick Rick', 'miata', bolt(2), 0.3, 0), D('dk2', 'Drift Dana', 'ae86', bolt(2), 0.26, 0), D('dk3', 'Clutch Carl', 'ae86', tuned(1, { weight: 2 }), 0.24, 0)],
-    C: [D('ck1', 'Kanjo Kai', 'civic', tuned(1, { weight: 2 }), 0.26, 0), D('ck2', 'Hachi Hana', 'r34', bolt(1), 0.22, 0), D('ck3', 'Nos Noel', 'miata', tuned(3, { fuel: 1, nitrous: 1, weight: 1 }), 0.2, 0)],
-    B: [D('bk1', 'Manifold Manny', 'supra', tuned(3, { fuel: 1, head: 1 }), 0.19, 0), D('bk2', 'Grip Greta', 'r34', tuned(3, { fuel: 1, nitrous: 1, weight: 1 }), 0.18, 0), D('bk3', 'Bolt-on Boris', 'mustang', bolt(1), 0.17, 0)],
-    A: [D('ak1', 'Housing Hiro', 'rx7', tuned(3, { fuel: 2, head: 2, cams: 2, weight: 2, susp: 2 }), 0.16, 0), D('ak2', 'Pony Paula', 'camaro', bolt(3), 0.15, 0), D('ak3', 'Rex Ramirez', 'evo', tuned(3, { fuel: 2, head: 2, cams: 2, weight: 2, susp: 2 }), 0.14, 0)],
-    S: [D('sk1', 'Silk Sato', 'silvia', maxed, 0.14, 0), D('sk2', 'Mk4 Mick', 'supra', maxed, 0.13, 0), D('sk3', 'Autobahn Ada', 'm3', quick(), 0.12, 0)],
-    X: [D('xk1', 'Flat Six Fiona', 'z06', full(4), 0.13, 0), D('xk2', 'Godfather Gus', 'r35', full(4), 0.12, 0), D('xk3', 'La Bestia', 'aventador', full(4), 0.11, 0)],
+  /*
+   * The tournament: the same ten drivers turn up in every class, each quicker than the last. The five
+   * quickest are the ones you have to get past. Their cars are tuned close to the best each class allows,
+   * so a mild build will not get through.
+   */
+  const TOUR = ['Lowrider Leo', 'Tuner Tess', 'Kanjo Koji', 'Dynamite Dom', 'Nitro Nadia', 'Apex Amir', 'Boost Bruna', 'Ghost Gordan', 'Iron Ivana', 'Zero Zoran'];
+  // Seconds they take to leave the line.
+  const TOUR_REACT = [0.24, 0.22, 0.2, 0.18, 0.165, 0.15, 0.135, 0.12, 0.1, 0.085];
+  const TOUR_CARS = {
+    D: [
+      ['ae86', { intake: 3, manifold: 3, head: 3 }],
+      ['civic', { intake: 2, valves: 2, crank: 3, ignition: 1, oilcooler: 3, gearset: 3, gearbox: 3, manifold: 1 }],
+      ['miata', { induction: 5, blower: 3, cams: 3, valves: 3, crank: 1, fueltype: 1 }],
+      ['ae86', { intake: 3, manifold: 3, head: 3, valves: 3, crank: 3, ignition: 1, oilcooler: 3, gearbox: 3 }],
+      ['miata', { induction: 5, blower: 3, valves: 3, crank: 3, fueltype: 1, ignition: 2, oilcooler: 3, gearbox: 3 }],
+      ['miata', { induction: 5, blower: 3, cams: 3, valves: 3, crank: 3, fueltype: 1, ignition: 2, oilcooler: 3, gearbox: 3, clutch: 1 }],
+      ['ae86', { intake: 3, manifold: 3, head: 3, valves: 3, crank: 3, ignition: 1, oilcooler: 3, gearbox: 3, flywheel: 3, gearset: 3 }],
+      ['ae86', { intake: 3, manifold: 3, head: 3, crank: 3, ignition: 1, oilcooler: 3, gearbox: 3, flywheel: 3, gearset: 3, cams: 3 }],
+      ['miata', { induction: 5, blower: 3, cams: 3, valves: 3, crank: 3, fueltype: 1, ignition: 2, oilcooler: 3, gearbox: 3, clutch: 1, flywheel: 3 }],
+      ['miata', { induction: 2, blower: 3, cams: 3, valves: 3, crank: 1, fueltype: 1, ignition: 2, oilcooler: 3, gearbox: 3, clutch: 1, flywheel: 3 }],
+    ],
+    C: [
+      ['civic', { induction: 5, blower: 3, cams: 3, valves: 3, crank: 3, oilcooler: 3, gearset: 1, gearbox: 3, clutch: 1, flywheel: 3, tires: 1, weight: 1 }],
+      ['s2000', { intake: 3, manifold: 3, head: 2, valves: 2, crank: 3, fueltype: 1, ignition: 2, oilcooler: 3, gearset: 2, gearbox: 3, flywheel: 3 }],
+      ['miata', { induction: 2, blower: 3, crank: 3, ignition: 2, oilcooler: 3, gearset: 1, clutch: 1, flywheel: 3, weight: 3, nitrous: 1, gearbox: 1 }],
+      ['ae86', { induction: 4, blower: 3, crank: 3, fueltype: 1, oilcooler: 3, gearset: 1, gearbox: 3, clutch: 1, flywheel: 3, weight: 3, nitrous: 1, awd: 1, turbo: 5, intake: 1 }],
+      ['miata', { induction: 3, blower: 3, crank: 3, ignition: 2, oilcooler: 3, gearbox: 3, clutch: 1, flywheel: 3, weight: 3, nitrous: 2, headers: 1 }],
+      ['ae86', { induction: 2, blower: 3, crank: 3, fueltype: 1, oilcooler: 3, gearset: 1, gearbox: 3, clutch: 1, flywheel: 3, weight: 3, nitrous: 2 }],
+      ['ae86', { induction: 2, blower: 3, crank: 3, fueltype: 1, oilcooler: 3, gearset: 1, gearbox: 3, clutch: 1, flywheel: 3, weight: 3, nitrous: 2, awd: 1, cams: 1 }],
+      ['miata', { induction: 4, blower: 3, crank: 3, ignition: 2, oilcooler: 3, gearset: 1, gearbox: 3, clutch: 1, flywheel: 3, weight: 3, nitrous: 2, awd: 1, susp: 1, turbo: 5 }],
+      ['miata', { induction: 4, blower: 3, crank: 3, ignition: 2, oilcooler: 3, gearset: 1, gearbox: 3, clutch: 1, flywheel: 3, weight: 3, nitrous: 2, awd: 1, susp: 1, turbo: 1, intercooler: 1 }],
+      ['ae86', { induction: 4, blower: 3, crank: 3, fueltype: 1, oilcooler: 3, gearset: 1, gearbox: 3, clutch: 1, flywheel: 3, weight: 3, nitrous: 2, awd: 1, susp: 1, turbo: 1, intercooler: 3, intake: 1 }],
+    ],
+    B: [
+      ['miata', { induction: 2, blower: 3, crank: 3, ignition: 2, oilcooler: 3, gearset: 1, gearbox: 3, clutch: 1, flywheel: 3, weight: 3, fuel: 1, ecu: 3, nitrous: 1, headers: 3, awd: 1, tires: 1, turbo: 1 }],
+      ['sti', { induction: 4, turbo: 5, intercooler: 3, intake: 3, manifold: 2, cams: 3, valves: 3, crank: 3, block: 2, nitrous: 2, oilcooler: 3, gearset: 2, gearbox: 3, flywheel: 2 }],
+      ['ae86', { induction: 4, blower: 3, crank: 3, fueltype: 1, oilcooler: 3, gearset: 1, gearbox: 3, clutch: 1, flywheel: 3, weight: 2, fuel: 1, nitrous: 2, awd: 1 }],
+      ['civic', { tires: 3, clutch: 3, gearbox: 3, weight: 2, induction: 4, crank: 3, nitrous: 2, gearset: 1, flywheel: 3, awd: 1, intercooler: 3, intake: 3, manifold: 3 }],
+      ['silvia', { induction: 4, cams: 3, valves: 3, crank: 3, block: 2, nitrous: 2, oilcooler: 3, gearset: 1, gearbox: 3, clutch: 1, flywheel: 3, awd: 1, tires: 2, turbo: 1, intercooler: 3, intake: 3, manifold: 3 }],
+      ['supra', { ecu: 1, tires: 2, clutch: 1, gearbox: 3, induction: 4, cams: 3, crank: 3, nitrous: 2, gearset: 1, flywheel: 3, susp: 1, turbo: 1, ignition: 1 }],
+      ['s2000', { intake: 3, exhaust: 3, tires: 3, clutch: 2, gearbox: 3, induction: 4, turbo: 1, crank: 3, nitrous: 2, headers: 3, gearset: 1, flywheel: 3, intercooler: 3, manifold: 3, head: 3, cams: 1, block: 1, weight: 1 }],
+      ['ae86', { induction: 4, blower: 3, crank: 3, fueltype: 1, oilcooler: 3, gearset: 1, gearbox: 3, clutch: 1, flywheel: 3, weight: 3, fuel: 1, nitrous: 2, awd: 1, susp: 1, intercooler: 2 }],
+      ['silvia', { induction: 4, crank: 3, block: 2, nitrous: 2, oilcooler: 3, gearset: 1, gearbox: 3, clutch: 1, flywheel: 3, awd: 1, tires: 2, turbo: 1, intercooler: 3, intake: 3, manifold: 3, head: 3, fueltype: 1, ignition: 2, ecu: 1 }],
+      ['ae86', { induction: 4, blower: 3, crank: 3, fueltype: 1, oilcooler: 3, gearset: 1, gearbox: 3, clutch: 1, flywheel: 3, weight: 3, fuel: 1, nitrous: 2, awd: 1, susp: 1, intercooler: 3, intake: 3, manifold: 2 }],
+    ],
+    A: [
+      ['silvia', { induction: 4, turbo: 5, cams: 3, valves: 3, crank: 3, block: 2, fuel: 1, oilcooler: 3, gearset: 2, gearbox: 3, clutch: 1, flywheel: 3, awd: 1, tires: 1, weight: 1, susp: 1 }],
+      ['s2000', { intake: 2, exhaust: 2, ecu: 3, tires: 2, clutch: 2, gearbox: 1, induction: 4, turbo: 1, crank: 3, fuel: 1, ignition: 2, nitrous: 3, oilcooler: 3, headers: 2, gearset: 1 }],
+      ['ae86', { induction: 4, blower: 3, crank: 3, fueltype: 1, oilcooler: 3, gearset: 1, gearbox: 3, clutch: 1, flywheel: 3, weight: 2, fuel: 2, ignition: 2, ecu: 3, nitrous: 2, awd: 1, susp: 2 }],
+      ['evo', { intake: 3, exhaust: 2, ecu: 3, tires: 2, clutch: 1, gearbox: 3, induction: 4, turbo: 1, intercooler: 3, manifold: 3, head: 1, crank: 3, block: 1, fuel: 1, nitrous: 2, oilcooler: 3, gearset: 2 }],
+      ['sti', { intake: 3, tires: 3, clutch: 2, gearbox: 3, induction: 4, intercooler: 3, manifold: 3, head: 1, cams: 2, crank: 3, block: 1, nitrous: 2, oilcooler: 3, gearset: 1, flywheel: 3, weight: 1 }],
+      ['m3', { induction: 2, blower: 3, valves: 3, crank: 3, block: 2, oilcooler: 3, gearset: 2, gearbox: 3, flywheel: 3, tires: 2, weight: 3, susp: 2, turbo: 4, intercooler: 1, cams: 1, nitrous: 2, clutch: 1, awd: 1 }],
+      ['mustang', { induction: 4, turbo: 6, cams: 3, valves: 3, crank: 3, nitrous: 2, oilcooler: 3, gearset: 1, gearbox: 3, clutch: 2, flywheel: 3, awd: 1, susp: 1 }],
+      ['rx7', { induction: 4, cams: 2, valves: 2, crank: 3, block: 2, nitrous: 2, oilcooler: 3, gearset: 1, gearbox: 3, clutch: 1, flywheel: 3, awd: 1, tires: 2, weight: 2, susp: 2, turbo: 1, intercooler: 3, intake: 3, manifold: 1 }],
+      ['r34', { intake: 2, exhaust: 2, ecu: 2, tires: 2, clutch: 2, gearbox: 3, induction: 4, turbo: 1, crank: 3, fuel: 1, ignition: 1, nitrous: 2, gearset: 1, flywheel: 3 }],
+      ['r34', { intake: 2, exhaust: 2, ecu: 2, tires: 2, clutch: 2, gearbox: 3, induction: 4, crank: 3, fuel: 1, ignition: 1, nitrous: 2, gearset: 1, flywheel: 3, susp: 3, intercooler: 1 }],
+    ],
+    S: [
+      ['ae86', { induction: 4, blower: 3, crank: 3, fueltype: 1, gearbox: 3, clutch: 1, flywheel: 3, weight: 3, fuel: 2, ignition: 2, ecu: 3, nitrous: 3, awd: 1, tires: 3, intake: 1, valves: 2, gearset: 2 }],
+      ['s2000', { induction: 3, blower: 3, valves: 2, crank: 3, oilcooler: 3, gearset: 1, gearbox: 3, clutch: 1, flywheel: 3, tires: 1, weight: 3, susp: 1, intercooler: 3, fuel: 1, ignition: 2, ecu: 3, nitrous: 3, headers: 3, exhaust: 2, awd: 1 }],
+      ['r34', { intake: 2, exhaust: 2, ecu: 2, tires: 3, clutch: 2, gearbox: 3, induction: 4, turbo: 1, crank: 3, fuel: 1, ignition: 1, nitrous: 3, gearset: 1, flywheel: 3, weight: 2 }],
+      ['rx7', { intake: 3, ecu: 3, tires: 3, clutch: 1, gearbox: 3, induction: 4, crank: 3, fuel: 1, ignition: 2, nitrous: 3, oilcooler: 3, gearset: 1, flywheel: 3, awd: 1, intercooler: 3, manifold: 3, head: 3 }],
+      ['civic', { induction: 4, blower: 3, crank: 3, oilcooler: 3, gearset: 1, gearbox: 3, clutch: 1, flywheel: 3, tires: 2, weight: 3, susp: 3, intercooler: 3, fuel: 1, ignition: 2, ecu: 2, nitrous: 3, awd: 1, intake: 3, manifold: 3, head: 3, headers: 3 }],
+      ['supra', { tires: 3, clutch: 3, gearbox: 3, weight: 2, induction: 4, turbo: 5, intercooler: 3, crank: 3, fuel: 1, ignition: 2, ecu: 2, nitrous: 3, gearset: 1, flywheel: 3, susp: 2 }],
+      ['s2000', { induction: 4, blower: 3, valves: 2, crank: 3, oilcooler: 3, gearset: 1, gearbox: 3, clutch: 1, flywheel: 3, tires: 2, weight: 3, susp: 3, fuel: 1, ignition: 2, ecu: 3, nitrous: 3, headers: 3, exhaust: 2, awd: 1, intercooler: 1 }],
+      ['rx7', { intake: 3, ecu: 3, tires: 3, clutch: 2, gearbox: 3, induction: 4, crank: 3, fuel: 1, ignition: 2, nitrous: 3, oilcooler: 3, gearset: 1, flywheel: 3, awd: 1, intercooler: 3, manifold: 3, head: 3, block: 2, fueltype: 1, headers: 2, exhaust: 2 }],
+      ['civic', { induction: 4, blower: 3, crank: 3, oilcooler: 3, gearset: 1, gearbox: 3, clutch: 1, flywheel: 3, tires: 3, weight: 3, susp: 3, intercooler: 3, fuel: 1, ignition: 2, ecu: 2, nitrous: 3, awd: 1, intake: 3, manifold: 3, head: 3, headers: 3, turbo: 1, block: 2, fueltype: 1, exhaust: 2 }],
+      ['rx7', { intake: 3, ecu: 3, tires: 3, clutch: 2, gearbox: 3, induction: 4, crank: 3, fuel: 1, ignition: 2, nitrous: 3, oilcooler: 3, gearset: 1, flywheel: 3, awd: 1, intercooler: 3, manifold: 3, head: 3, block: 2, fueltype: 1, headers: 3, exhaust: 2, susp: 2 }],
+    ],
+    X: [
+      ['viper', { induction: 5, turbo: 6, cams: 3, valves: 3, crank: 3, oilcooler: 3, headers: 1, gearbox: 3, flywheel: 3, awd: 1, weight: 3, susp: 3, fuel: 1, gearset: 2, clutch: 2, tires: 2 }],
+      ['supra', { induction: 4, turbo: 6, intercooler: 3, cams: 3, valves: 3, crank: 3, block: 1, fuel: 2, ecu: 2, oilcooler: 3, gearset: 1, gearbox: 3, clutch: 2, flywheel: 3, awd: 1, weight: 3, susp: 3, ignition: 1, tires: 3, intake: 3, manifold: 3, head: 1, nitrous: 3, headers: 1 }],
+      ['z06', { turbo: 6, intake: 3, manifold: 3, head: 2, cams: 3, valves: 3, crank: 3, block: 2, fueltype: 1, fuel: 1, ignition: 2, ecu: 3, nitrous: 2, oilcooler: 3, headers: 3, exhaust: 2, gearset: 2, gearbox: 3, clutch: 3, flywheel: 3, awd: 1, tires: 3, weight: 3, susp: 3 }],
+      ['chiron', { turbo: 2, manifold: 1, head: 3, cams: 2, valves: 3, crank: 3, nitrous: 3, oilcooler: 3, gearset: 1, gearbox: 3, flywheel: 3, tires: 3, weight: 2, intake: 2 }],
+      ['aventador', { induction: 5, turbo: 6, cams: 1, valves: 3, crank: 3, nitrous: 3, oilcooler: 3, gearset: 1, gearbox: 3, clutch: 2, flywheel: 3, tires: 3, weight: 3, susp: 3, fuel: 1, ignition: 2, ecu: 3 }],
+      ['z06', { turbo: 6, manifold: 3, head: 2, cams: 3, valves: 3, crank: 3, block: 2, fueltype: 1, fuel: 1, ignition: 2, ecu: 3, nitrous: 3, oilcooler: 3, exhaust: 2, gearbox: 3, clutch: 3, flywheel: 3, awd: 1, tires: 3, weight: 3, susp: 3, gearset: 1 }],
+      ['viper', { intake: 2, exhaust: 2, tires: 3, clutch: 3, gearbox: 3, intercooler: 3, cams: 3, valves: 3, crank: 3, fuel: 1, nitrous: 3, oilcooler: 3, flywheel: 3, awd: 1, weight: 3, susp: 3, induction: 4, blower: 3, gearset: 1, turbo: 6 }],
+      ['chiron', { turbo: 2, manifold: 1, head: 3, cams: 3, valves: 3, crank: 3, nitrous: 3, oilcooler: 3, gearset: 1, gearbox: 3, flywheel: 3, tires: 3, weight: 3, susp: 3, intake: 1 }],
+      ['chiron', { turbo: 4, manifold: 1, head: 3, cams: 3, valves: 3, crank: 3, nitrous: 3, oilcooler: 3, gearset: 1, gearbox: 3, flywheel: 3, tires: 3, weight: 3, susp: 3, intake: 1 }],
+      ['chiron', { turbo: 1, manifold: 1, cams: 3, valves: 3, crank: 3, nitrous: 3, oilcooler: 3, gearset: 1, gearbox: 3, flywheel: 3, tires: 3, weight: 3, susp: 3, head: 1 }],
+    ],
   };
-  const DRIVERS = Object.values(LADDERS).concat(Object.values(CUP_EXTRAS)).flat();
+  const CUP_FIELD = Object.fromEntries(Object.entries(TOUR_CARS).map(([cls, cars]) =>
+    [cls, cars.map(([car, parts], i) => Object.assign(D('t' + cls + (i + 1), TOUR[i], car, parts, TOUR_REACT[i], 0), { pro: true }))]));
+  // Three more to make the bracket up to twenty, in the mildest of the tour's cars and slow off the line.
+  const CUP_EXTRAS = Object.fromEntries(Object.entries(TOUR_CARS).map(([cls, cars]) =>
+    [cls, ['Gearhead Gus', 'Shifty Shay', 'Clutch Clara'].map((name, i) => D('e' + cls + (i + 1), name, cars[i][0], cars[i][1], 0.34 - i * 0.02, 0))]));
+  const DRIVERS = Object.values(LADDERS).concat(Object.values(CUP_FIELD), Object.values(CUP_EXTRAS)).flat();
 
   const byId = (list) => Object.fromEntries(list.map((x) => [x.id, x]));
-  G.DATA = { ENGINES, CARS, PARTS, GROUPS, INTERNAL, INDUCTION, BLOWERS, TURBO_MM, GEARSETS, RIVALS, LADDERS, CUP_EXTRAS, ENGINE: byId(ENGINES), CAR: byId(CARS), PART: byId(PARTS), RIVAL: byId(RIVALS.concat(DRIVERS)), partFor };
+  // One for each parking space at the garage.
+  const MAX_CARS = 12;
+  G.DATA = { MAX_CARS, ENGINES, CARS, PARTS, GROUPS, INTERNAL, INDUCTION, BLOWERS, TURBO_MM, GEARSETS, RIVALS, LADDERS, CUP_FIELD, CUP_EXTRAS, ENGINE: byId(ENGINES), CAR: byId(CARS), PART: byId(PARTS), RIVAL: byId(RIVALS.concat(DRIVERS)), partFor };
 })(typeof module === 'object' ? (module.exports = {}) : (window.G = window.G || {}));

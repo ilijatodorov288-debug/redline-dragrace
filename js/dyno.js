@@ -1,14 +1,33 @@
 /*
- * The dyno cell: your car strapped to the rollers, and a live power and torque graph.
- * Scene is drawn in a 520 x 232 space; the graph uses the canvas's own pixels.
+ * The dyno bay: your car on rollers that slide to its wheelbase, with live power, torque, revs and boost.
+ * The room is a picture, and everything in it is placed in the picture's own pixels.
  */
 (function (G) {
   'use strict';
   const { RENDER, PHYS, AUDIO } = G;
-  const { linear, radial } = RENDER;
-  const W = 520, H = 232, FLOOR = 190, TAU = Math.PI * 2;
+  const { linear } = RENDER;
+  const TAU = Math.PI * 2;
+
+  const ROOM = {
+    w: 1672, h: 941,
+    ground: 690,                // where the tyres touch, cradled between the rollers
+    middle: 842,                // each car's wheelbase is centred here
+    scale: 2.2,                 // picture px per cm of car
+    cradle: { left: 386, top: 666, mid: 553 }, // where the cut-out sat, and midway between its rollers
+    rollers: [-36.3, 36.2], hub: 717, disc: 25.5,
+    parked: [553, 1131],        // where the cradles stand before they slide to the car
+    rings: [[317, 727], [1352, 727]], // the deck's tie-down rings
+    funnel: [222, 566],         // mouth of the extraction hose
+    fan: [1437, 564, 40, 98],   // centre and half sizes of the cooling fan's grille
+    bottom: 800, tall: 625,     // the lowest row kept in view, and the least height that still shows deck and sign
+  };
+  const SLIDE = 1.1, SLIDE_AFTER = 0.3; // seconds the cradles take to reach the car, and wait before starting
 
   const dpr = () => Math.min(3, (window.devicePixelRatio || 1) * ((G.UI && G.UI.scale) || 1));
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const ease = (x) => (x < 0.5 ? 2 * x * x : 1 - 2 * (1 - x) * (1 - x));
+  const font = (size, weight) => `${weight || 800} ${size}px "Saira Condensed", sans-serif`;
 
   function sized(cv) {
     const w = cv.clientWidth, h = cv.clientHeight, k = dpr();
@@ -18,81 +37,51 @@
     return { c, w, h, k };
   }
 
-  function room(c) {
-    c.fillStyle = linear(c, 0, 0, 0, FLOOR, [[0, '#161a26'], [1, '#2a3040']]);
-    c.fillRect(-240, -60, W + 480, FLOOR + 60);
-    // Acoustic foam panels.
-    for (let x = -208; x < W + 220; x += 52) {
-      for (let y = 30; y < FLOOR - 30; y += 34) {
-        c.fillStyle = 'rgba(0,0,0,.26)'; c.fillRect(x + 3, y + 3, 46, 29);
-        c.fillStyle = 'rgba(255,255,255,.035)';
-        for (let i = 0; i < 5; i++) c.fillRect(x + 6 + i * 9, y + 5, 3, 25);
-      }
-    }
-    c.fillStyle = '#b3121d'; c.fillRect(-240, 24, W + 480, 4);
-    c.font = '800 13px "Saira Condensed", sans-serif';
-    c.textAlign = 'left'; c.textBaseline = 'middle';
-    c.fillStyle = 'rgba(255,255,255,.5)'; c.fillText('DYNO CELL 01', 10, 13);
-    c.fillStyle = '#e8f1ff';
-    c.save(); c.shadowColor = '#9fc4ff'; c.shadowBlur = 14;
-    for (const x of [140, 310]) c.fillRect(x, 4, 110, 4);
-    c.restore();
-    // Floor.
-    c.fillStyle = linear(c, 0, FLOOR, 0, H, [[0, '#3a3f4b'], [0.25, '#23262f'], [1, '#101218']]);
-    c.fillRect(-240, FLOOR, W + 480, H - FLOOR + 40);
-    c.fillStyle = 'rgba(255,255,255,.16)'; c.fillRect(-240, FLOOR, W + 480, 1);
+  // Picture pixels to canvas: fill the canvas, but never crop so far that the deck or the sign is lost.
+  function view(w, h) {
+    const k = Math.min(Math.max(w / ROOM.w, h / ROOM.h), h / ROOM.tall);
+    const top = clamp(ROOM.bottom - h / k, 0, Math.max(0, ROOM.h - h / k));
+    return { k, x: (w - ROOM.w * k) / 2, y: -top * k };
   }
 
-  function hazard(c, x, y, w, h) {
-    c.save();
-    c.beginPath(); c.rect(x, y, w, h); c.clip();
-    c.fillStyle = '#e8b400'; c.fillRect(x, y, w, h);
-    c.fillStyle = '#15161a';
-    for (let i = x - h; i < x + w + h; i += 12) { c.beginPath(); c.moveTo(i, y + h); c.lineTo(i + h, y); c.lineTo(i + h + 6, y); c.lineTo(i + 6, y + h); c.fill(); }
-    c.restore();
+  // A run's curve cut down to a size worth keeping: [rpm, hp, Nm] rows.
+  function thin(points) {
+    const most = 48, step = Math.max(1, (points.length - 1) / (most - 1)), out = [];
+    for (let i = 0; i < points.length - 1; i += step) out.push(points[Math.round(i)].map(Math.round));
+    if (points.length) out.push(points[points.length - 1].map(Math.round));
+    return out;
+  }
+  const runOf = (run) => ({ hp: Math.round(run.peakHp), tq: Math.round(run.peakTq), points: thin(run.points) });
+
+  // What a full pull of this build would draw, without putting it on the rollers.
+  function pullOf(build) {
+    const run = new PHYS.DynoPull(PHYS.makeSpec(build));
+    for (let i = 0; i < 900 && !run.done && !run.blown; i++) run.step(1 / 60, { gas: 1 });
+    return runOf(run);
   }
 
-  function roller(c, x, y, r, angle) {
-    c.beginPath(); c.arc(x, y, r, 0, TAU);
-    c.fillStyle = radial(c, x - r * 0.35, y - r * 0.4, 1, r * 1.4, [[0, '#e6ebf4'], [0.45, '#8d95a5'], [1, '#2b2f38']]);
-    c.fill();
-    c.strokeStyle = '#0a0b0f'; c.lineWidth = 1.4; c.stroke();
-    c.strokeStyle = 'rgba(0,0,0,.45)'; c.lineWidth = 1;
-    for (let i = 0; i < 14; i++) {
-      const a = angle + (i * TAU) / 14;
-      c.beginPath(); c.moveTo(x + Math.cos(a) * r * 0.62, y + Math.sin(a) * r * 0.62); c.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); c.stroke();
+  // Height of a curve at `rpm`, or null where it does not reach.
+  function at(points, rpm, index) {
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1], b = points[i];
+      if (rpm >= a[0] && rpm <= b[0]) return a[index] + ((b[index] - a[index]) * (rpm - a[0])) / Math.max(1, b[0] - a[0]);
     }
-    c.beginPath(); c.arc(x, y, r * 0.22, 0, TAU); c.fillStyle = '#1a1d25'; c.fill();
-  }
-
-  function fan(c, x, y, r, angle) {
-    c.fillStyle = '#14161d';
-    c.fillRect(x - 5, y + r - 4, 10, FLOOR - y - r + 6);
-    c.fillRect(x - r * 0.8, FLOOR - 3, r * 1.6, 7);
-    c.beginPath(); c.arc(x, y, r, 0, TAU); c.fillStyle = '#0c0e14'; c.fill();
-    c.save(); c.translate(x, y); c.rotate(angle);
-    for (let i = 0; i < 6; i++) {
-      c.rotate(TAU / 6);
-      c.beginPath(); c.moveTo(0, 0); c.quadraticCurveTo(r * 0.55, -r * 0.45, r * 0.86, -r * 0.1); c.quadraticCurveTo(r * 0.5, r * 0.12, 0, 0);
-      c.fillStyle = 'rgba(150,162,190,.8)'; c.fill();
-    }
-    c.restore();
-    c.strokeStyle = '#7d8596'; c.lineWidth = 1;
-    for (let i = 1; i <= 4; i++) { c.beginPath(); c.arc(x, y, (r * i) / 4, 0, TAU); c.stroke(); }
-    for (let i = 0; i < 8; i++) { const a = (i * TAU) / 8; c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); c.stroke(); }
-    c.beginPath(); c.arc(x, y, r + 1, 0, TAU); c.lineWidth = 3.5; c.strokeStyle = '#d8a600'; c.stroke();
-    c.beginPath(); c.arc(x, y, 6, 0, TAU); c.fillStyle = '#1a1d25'; c.fill();
+    return null;
   }
 
   function strap(c, x0, y0, x1, y1) {
     c.lineCap = 'round';
-    c.strokeStyle = '#5c0a12'; c.lineWidth = 4.6; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
-    c.strokeStyle = '#e0262e'; c.lineWidth = 3; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
-    const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
-    c.fillStyle = '#c3cad6'; c.fillRect(mx - 4, my - 3.5, 8, 7);
-    for (const [x, y] of [[x0, y0], [x1, y1]]) { c.beginPath(); c.arc(x, y, 3, 0, TAU); c.strokeStyle = '#c3cad6'; c.lineWidth = 1.8; c.stroke(); }
+    for (const [width, color] of [[9, '#14161d'], [6, '#c9a400']]) { c.strokeStyle = color; c.lineWidth = width; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke(); }
+    const mx = x0 + (x1 - x0) * 0.6, my = y0 + (y1 - y0) * 0.6;
+    c.fillStyle = '#c3cad6'; c.fillRect(mx - 8, my - 7, 16, 14);
+    c.fillStyle = '#2a2f3d'; c.fillRect(mx - 5, my - 2, 10, 4);
+    for (const [x, y] of [[x0, y0], [x1, y1]]) { c.beginPath(); c.arc(x, y, 6, 0, TAU); c.strokeStyle = '#c3cad6'; c.lineWidth = 3; c.stroke(); }
   }
 
+  /*
+   * sceneCv: the bay. graphCv: the curves on the wall TV.
+   * opts: {build, blown, previous, reference, onData, onDone, onBlow}
+   */
   function create(sceneCv, graphCv, opts) {
     const build = opts.build;
     const geo = G.GEO[build.carId];
@@ -100,98 +89,251 @@
     const run = new PHYS.DynoPull(spec);
     const shape = RENDER.shape(geo);
     const look = RENDER.lookOf(build);
-    let gas = 0, nos = false, raf = 0, last = performance.now(), t = 0, roll = 0, drum = 0, fanA = 0, flameT = 0, hue = 'classic', quiet = 0;
-    let sound = null, dead = false, blownTold = false;
-    const ghost = () => run.previous || opts.previous || null;
-    if (opts.blown) { run.blown = true; run.rpm = 0; blownTold = true; }
+    const maxBoost = Math.max(...[0.4, 0.6, 0.8, 1].map((f) => spec.boostAt(spec.revLimit * f)));
+    let reference = opts.reference || null; // {hp, tq, points, name}
+    let gas = 0, revving = false, nos = false, pedal = 0, started = false, quiet = 0, sound = null, dead = false, blownTold = false;
+    let raf = 0, last = performance.now(), t = 0, roll = 0, wheelA = 0, rollerA = 0, fanA = 0, pitch = 0, wasRpm = PHYS.IDLE;
+    let flameT = 0, flameBig = false, hue = 'classic', blownFor = 0, lightest = 1;
+    let puffs = [];
+    const crackle = new PHYS.Crackle();
+    if (opts.blown) { run.blown = true; blownTold = true; blownFor = 9; }
+    run.rpm = 0;
 
-    function drawScene(dt) {
-      const { c, w, h } = sized(sceneCv);
-      if (!w || !h) return;
-      const k = Math.min(w / W, h / H);
+    const axleX = (axle) => (G.PHOTO.ready(geo) ? G.PHOTO.tyre(geo, axle).x : shape[axle]);
+    const carX = () => ROOM.middle - ((axleX('rear') + axleX('front')) / 2) * ROOM.scale;
+    // Where the two cradles are now: sliding from where the picture has them to under the axles.
+    const cradles = () => {
+      const k = ease(clamp((t - SLIDE_AFTER) / SLIDE, 0, 1)), x = carX();
+      return ['rear', 'front'].map((axle, i) => ROOM.parked[i] + (x + axleX(axle) * ROOM.scale - ROOM.parked[i]) * k);
+    };
+    const driven = (i) => spec.drive === 'AWD' || (spec.drive === 'FWD' ? i === 1 : i === 0);
+    const wheelbase = () => Math.round((axleX('front') - axleX('rear')) / 0.5) * 5; // mm
+    const engineOn = () => started && !run.blown;
+    // Manifold pressure, bar: boost above zero, and the vacuum behind a closed throttle below it.
+    const manifold = () => (run.boost > 0.03 ? run.boost : engineOn() ? -0.65 * (1 - (gas || pedal)) : 0);
+
+    function start() {
+      if (run.blown) return;
+      if (!started) { started = true; run.rpm = spec.idle; hue = G.FX.pick(spec.pop.hue); }
+      if (!sound) sound = AUDIO.createEngine(spec.eng, spec.sound);
+      quiet = 0;
+    }
+
+    // The engine for one step: in gear on the rollers, or out of gear on its own flywheel.
+    function drive(dt) {
+      let finished = false;
+      if (gas && !run.blown) {
+        pedal = gas;
+        const fresh = !run.pulling;
+        finished = run.step(dt, { gas, nos });
+        // Only a pull held flat from start to finish gives the engine's figures.
+        if (run.pulling) lightest = fresh ? gas : Math.min(lightest, gas);
+      } else {
+        pedal = PHYS.pedalTo(pedal, revving && !run.blown ? 1 : 0, dt);
+        run.pulling = false; run.limiter = false; run.nosOn = false; run.hp = 0; run.tq = 0;
+        if (!engineOn()) run.rpm = Math.max(0, run.rpm - 2600 * dt);
+        else {
+          run.rpm = PHYS.freeRev(spec, run.rpm, pedal, spec.revLimit, t, dt);
+          if (revving && run.rpm > spec.revLimit - 60) { run.rpm = spec.revLimit - 260; run.limiter = true; }
+        }
+        run.updateBoost(dt, pedal * 0.8);
+        run.temp = PHYS.thermal(spec, run.temp, pedal * 0.35, run.rpm / spec.revLimit, dt);
+      }
+      return finished;
+    }
+
+    // Exhaust smoke, drawn off into the extraction hose.
+    function exhaustSmoke(dt, mouths) {
+      if (engineOn()) {
+        const load = gas || pedal;
+        const tone = load > 0.8 && spec.tune.afr < 11.8 ? 'black' : run.temp < 80 || run.nosOn ? 'white' : 'grey';
+        let due = (5 + 20 * load + (run.limiter ? 10 : 0)) * dt;
+        while (due > 0 && puffs.length < 90) {
+          if (due < 1 && Math.random() > due) break;
+          due -= 1;
+          const m = mouths[Math.floor(Math.random() * mouths.length)], v = rand(60, 120) + 230 * load;
+          puffs.push({ x: m.x, y: m.y, vx: Math.cos(m.angle) * v, vy: Math.sin(m.angle) * v + rand(-18, 8), age: 0, life: rand(0.8, 1.5), tone, i: puffs.length, size: rand(0.8, 1.3) });
+        }
+      }
+      const [fx, fy] = ROOM.funnel;
+      puffs = puffs.filter((p) => {
+        p.age += dt / p.life;
+        p.vx += (fx - p.x) * 2.2 * dt;
+        p.vy += (fy - p.y) * 5 * dt - 26 * dt;
+        const slow = Math.exp(-1.7 * dt);
+        p.vx *= slow; p.vy *= slow;
+        p.x += p.vx * dt; p.y += p.vy * dt;
+        return p.age < 1 && !(Math.hypot(p.x - fx, p.y - fy) < 30 && p.age > 0.2);
+      });
+    }
+
+    function drawPuffs(c) {
+      for (const p of puffs) {
+        const r = (7 + 34 * p.age) * p.size;
+        c.globalAlpha = (p.tone === 'black' ? 0.55 : 0.42) * (1 - p.age);
+        c.drawImage(G.FX.cloudOf(p.tone, p.i), p.x - r, p.y - r, r * 2, r * 2);
+      }
+      c.globalAlpha = 1;
+    }
+
+    function drawCradles(c) {
+      const art = G.ART.get('dyno-roll');
+      if (!art) return;
+      const { left, top, mid } = ROOM.cradle, r = ROOM.disc, fast = clamp((roll - 8) / 26, 0, 1);
+      cradles().forEach((cx, i) => {
+        const x0 = cx - (mid - left);
+        c.drawImage(art, x0, top);
+        for (const dx of ROOM.rollers) {
+          const x = cx + dx, y = ROOM.hub, angle = driven(i) ? rollerA : 0;
+          // The disc's own brushed face, turned with the roller.
+          c.save();
+          c.beginPath(); c.arc(x, y, r, 0, TAU); c.clip();
+          c.translate(x, y); c.rotate(angle);
+          c.drawImage(art, mid - left + dx - r, y - top - r, r * 2, r * 2, -r, -r, r * 2, r * 2);
+          c.restore();
+          for (let n = 0; n < 3; n++) {
+            const a = angle + (n * TAU) / 3, bx = x + Math.cos(a) * 15, by = y + Math.sin(a) * 15;
+            c.beginPath(); c.arc(bx, by, 3.6, 0, TAU); c.fillStyle = '#2a2d3a'; c.fill();
+            c.beginPath(); c.arc(bx - 0.8, by - 0.8, 1.4, 0, TAU); c.fillStyle = '#e8ecf6'; c.fill();
+          }
+          if (driven(i) && fast > 0) {
+            c.beginPath(); c.arc(x, y, 15, 0, TAU);
+            c.strokeStyle = `rgba(60,64,82,${0.5 * fast})`; c.lineWidth = 7; c.stroke();
+          }
+          // The knurled face running round.
+          c.strokeStyle = 'rgba(16,18,28,.55)'; c.lineWidth = 3;
+          for (let n = 0; n < 5; n++) {
+            const a = -2.55 + ((n * 0.4 + angle) % 2);
+            c.beginPath(); c.moveTo(x + Math.cos(a) * 36, y + Math.sin(a) * 36); c.lineTo(x + Math.cos(a) * 42, y + Math.sin(a) * 42); c.stroke();
+          }
+        }
+      });
+    }
+
+    // The roller spacing, measured along the deck.
+    function drawSpacing(c) {
+      const [a, b] = cradles(), x0 = a + 128, x1 = b - 128, mid = (x0 + x1) / 2, y = 746;
+      const text = `${wheelbase()} mm`;
+      c.font = font(30, 800); c.textAlign = 'center'; c.textBaseline = 'middle';
+      const half = c.measureText(text).width / 2 + 14;
+      if (x1 - x0 < half * 2 + 20) return;
+      c.strokeStyle = '#fff'; c.fillStyle = '#fff'; c.lineWidth = 3;
+      for (const [from, to, way] of [[mid - half, x0, -1], [mid + half, x1, 1]]) {
+        c.beginPath(); c.moveTo(from, y); c.lineTo(to, y); c.stroke();
+        c.beginPath(); c.moveTo(to, y); c.lineTo(to - way * 14, y - 7); c.lineTo(to - way * 14, y + 7); c.closePath(); c.fill();
+      }
+      c.fillStyle = '#10131f';
+      c.beginPath();
+      c.moveTo(mid - half + 14, y - 19); c.arcTo(mid + half, y - 19, mid + half, y + 19, 14); c.arcTo(mid + half, y + 19, mid - half, y + 19, 14);
+      c.arcTo(mid - half, y + 19, mid - half, y - 19, 14); c.arcTo(mid - half, y - 19, mid + half, y - 19, 14); c.fill();
+      c.fillStyle = '#fff';
+      c.fillText(text, mid, y + 2);
+    }
+
+    function drawFan(c) {
+      const [x, y, rx, ry] = ROOM.fan;
       c.save();
-      c.translate((w - W * k) / 2, h - H * k);
-      c.scale(k, k);
-      room(c);
-
-      const s = Math.min(392 / geo.L, 148 / (geo.H + 24));
-      const x = 236 - (geo.L * s) / 2;
-      const ground = FLOOR + 3;
-      const spinSpeed = run.blown ? 0 : run.pulling ? (run.rpm / spec.revLimit) * 46 : gas ? 4 : Math.max(0, roll);
-      roll = spinSpeed;
-      const wheels = [];
-      if (spec.drive !== 'FWD') wheels.push(x + shape.rear * s);
-      if (spec.drive !== 'RWD') wheels.push(x + shape.front * s);
-      const driving = spec.drive;
-      const rw = geo.r * s, rr = 13;
-      drum = (drum + spinSpeed * dt * 1.7) % TAU;
-      const ry = ground - rw + Math.sqrt((rw + rr) * (rw + rr) - rw * rw * 0.45);
-      for (const wx of wheels) {
-        c.fillStyle = '#05060a';
-        c.fillRect(wx - rw - 12, FLOOR, rw * 2 + 24, ry + rr + 4 - FLOOR);
-        hazard(c, wx - rw - 19, FLOOR - 1, 7, 6); hazard(c, wx + rw + 12, FLOOR - 1, 7, 6);
-        roller(c, wx - rw * 0.67, ry, rr, drum);
-        roller(c, wx + rw * 0.67, ry, rr, drum);
-      }
-      hazard(c, 4, H - 9, W - 8, 5);
-
-      fan(c, 478, FLOOR - 58, 36, fanA);
-      // Where this car breathes out: the tail, its side, or stacks on the bonnet.
-      const [out] = RENDER.exhaust(build, { x, ground, s });
-      const tipX = out.x, tipY = out.y;
-      // Extraction hose from the wall to the tail pipe.
-      if (out.x - x < 60 * s) {
-        const hose = new Path2D(`M -40 58 C 20 70 -20 ${tipY} ${tipX - 7} ${tipY + 1}`);
-        c.strokeStyle = '#0b0c11'; c.lineWidth = 15; c.lineCap = 'butt'; c.stroke(hose);
-        c.strokeStyle = '#3a3e49'; c.lineWidth = 12; c.stroke(hose);
-        c.strokeStyle = '#1b1d25'; c.lineWidth = 12; c.setLineDash([2.5, 5]); c.stroke(hose); c.setLineDash([]);
-      }
-
-      // Squat and shake under load.
-      const load = run.pulling ? 1 : 0;
-      const shake = run.pulling ? 0.9 + run.rpm / spec.revLimit : gas ? 0.6 : run.rpm > 100 ? 0.15 : 0;
-      const jx = (Math.random() - 0.5) * shake, jy = (Math.random() - 0.5) * shake;
-      strap(c, x + 46 * s, ground - (geo.sill + 12) * s, Math.max(8, x - 16), FLOOR + 9);
-      const pose = { x: x + jx, ground: ground + jy, s, spin: drum * 2.2, speed: spinSpeed, pitch: (driving === 'FWD' ? -1 : 1) * load * 0.006, parked: driving === 'AWD' ? null : driving === 'FWD' ? 'rear' : 'front' };
-      RENDER.drawCar(c, build, pose);
-      strap(c, x + (geo.L - 34) * s, ground - (geo.sill + 6) * s, Math.min(W - 70, x + geo.L * s + 8), FLOOR + 12);
-      // Coasting wheels are chocked.
-      for (const wx of [x + shape.rear * s, x + shape.front * s]) {
-        if (wheels.some((q) => Math.abs(q - wx) < 1)) continue;
-        c.beginPath(); c.moveTo(wx + rw * 0.55, ground + 3); c.lineTo(wx + rw * 1.25, ground + 3); c.lineTo(wx + rw * 0.95, ground - 9); c.closePath();
-        c.fillStyle = '#e8b400'; c.fill(); c.strokeStyle = '#111'; c.lineWidth = 1; c.stroke();
-      }
-
-      // Unburnt fuel lighting off in the pipe.
-      const loud = look.exhaust;
-      if (run.limiter && loud >= 1 && Math.random() < 0.35) { flameT = 0.07; hue = G.FX.pick(spec.pop.hue); }
-      if (run.nosOn && Math.random() < 0.2) flameT = 0.06;
-      if (flameT > 0) {
-        flameT -= dt;
-        const size = run.nosOn ? 1 : spec.pop.size;
-        if (size) RENDER.exhaust(build, pose).forEach((m, i) => G.FX.flame(c, m.x, m.y, m.angle, (44 + loud * 16) * size, (6 + loud * 2) * size, run.nosOn, hue, m.r, !i));
-      }
-      // Smoke from a dead engine.
-      if (run.blown) {
-        const nose = x + (geo.L - 70) * s, top = ground - geo.hood[1] * s;
-        G.FX.plume(c, nose, top, t, 170, 62, 28);
-        G.FX.plume(c, nose - 30, ground - 20, t + 2.4, 90, 46, 14);
+      c.translate(x, y);
+      c.scale(rx, ry);
+      c.fillStyle = 'rgba(190,200,230,.16)';
+      for (let i = 0; i < 4; i++) {
+        const a = fanA + (i * TAU) / 4;
+        c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, 0.92, a, a + 0.6); c.closePath(); c.fill();
       }
       c.restore();
     }
 
+    function drawScene(dt) {
+      const { c, w, h } = sized(sceneCv);
+      if (!w || !h) return;
+      const v = view(w, h);
+      c.fillStyle = '#15161f';
+      c.fillRect(0, 0, w, h);
+      c.save();
+      c.translate(v.x, v.y);
+      c.scale(v.k, v.k);
+      const k = v.k * dpr();
+      const room = G.ART.fitted('dyno-room', Math.round(ROOM.w * k), Math.round(ROOM.h * k));
+      if (room) c.drawImage(room, 0, 0, ROOM.w, ROOM.h);
+      drawFan(c);
+      drawCradles(c);
+      drawSpacing(c);
+
+      const S = ROOM.scale, x = carX(), ground = ROOM.ground;
+      // Engine vibration moves the body; the tyres stay planted on the rollers.
+      const lope = spec.lope || 0;
+      const shake = engineOn() ? 0.7 + (run.rpm < spec.idle + 500 ? lope * 3 : 0) + (run.rpm / spec.revLimit) * 2.4 + (run.pulling ? 1.3 : 0) : 0;
+      const pose = {
+        x, ground, s: S, spin: wheelA, speed: roll, pitch, driver: true,
+        parked: spec.drive === 'AWD' ? null : spec.drive === 'FWD' ? 'rear' : 'front',
+        shake: shake ? [rand(-shake, shake) * 0.6, rand(-shake, shake)] : null,
+      };
+      // Tie-down straps, behind the body and hooked to the deck.
+      const under = ground - (geo.sill + 9) * S;
+      strap(c, x + 30 * S, under, ...ROOM.rings[0]);
+      strap(c, x + (geo.L - 30) * S, under, ...ROOM.rings[1]);
+      RENDER.drawCar(c, build, pose);
+
+      const mouths = RENDER.exhaust(build, pose);
+      exhaustSmoke(dt, mouths);
+      // Unburnt fuel lighting off in the pipe.
+      if (flameT > 0) {
+        flameT -= dt;
+        const size = run.nosOn ? 1 : spec.pop.size;
+        if (size) {
+          const len = S * size * (flameBig || run.nosOn ? 112 : 68), half = S * size * (flameBig || run.nosOn ? 15 : 9) * (mouths.length > 1 ? 0.8 : 1);
+          mouths.forEach((m, i) => G.FX.flame(c, m.x, m.y, m.angle, len, half, run.nosOn, hue, m.r, !i));
+          G.FX.light(c, mouths[0].x - len * 0.35, ground + 2, len * 0.9, 24, run.nosOn ? '80,120,255' : G.FX.HUES[hue].halo, flameBig ? 0.55 : 0.35);
+        }
+      }
+      drawPuffs(c);
+      if (run.blown) {
+        blownFor += dt;
+        const nose = x + (geo.L - 70) * S, hood = ground - geo.hood[1] * S;
+        G.FX.plume(c, nose, hood, t, 460, 170, 28);
+        G.FX.plume(c, nose - 90, ground - 60, t + 2.4, 260, 120, 14);
+        // Then it fills the bay.
+        for (let i = 0; i < 16; i++) {
+          const r = 150 + (i % 4) * 45, px = ((i * 397 + t * (14 + (i % 3) * 9)) % 1900) - 100, py = 250 + ((i * 211) % 380) + Math.sin(t * 0.6 + i) * 26;
+          c.globalAlpha = 0.34 * clamp((blownFor - i * 0.18) / 3, 0, 1);
+          c.drawImage(G.FX.cloudOf(i % 3 ? 'grey' : 'white', i), px - r, py - r, r * 2, r * 2);
+        }
+        c.globalAlpha = 1;
+      }
+      c.restore();
+    }
+
+    // The rollers setting up, and a blown engine, take the TV over.
+    function notice(c, w, h) {
+      const setting = t < SLIDE_AFTER + SLIDE + 1.4 && !run.pulling;
+      if (!run.blown && !setting) return false;
+      const say = (text, size, color, y) => { c.font = font(size); c.fillStyle = color; c.fillText(text, w / 2, y); };
+      c.fillStyle = '#0a0d16';
+      c.fillRect(0, 0, w, h);
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      if (run.blown) say('ENGINE BLOWN', 26, '#ff5a68', h / 2);
+      else {
+        const done = t >= SLIDE_AFTER + SLIDE;
+        say(done ? 'ROLLERS SET' : 'MOVING ROLLERS', 14, done ? '#2ee6a0' : '#ffc53d', h / 2 - 24);
+        say(`${wheelbase()} mm`, 28, '#fff', h / 2 + 2);
+        say(`WHEELBASE · ${spec.drive}`, 11, '#8d97b3', h / 2 + 26);
+      }
+      return true;
+    }
+
     function drawGraph() {
       const { c, w, h } = sized(graphCv);
-      if (!w || !h) return;
-      const previous = ghost();
+      if (!w || !h || notice(c, w, h)) return;
+      // Until this visit has a pull of its own, the last one stays up.
+      const shown = run.points.length > 1 ? { points: run.points, hp: run.peakHp, tq: run.peakTq, hpRpm: run.peakHpRpm, tqRpm: run.peakTqRpm } : opts.previous;
       // The scale comes from the build, so curves do not rescale mid-pull.
-      const max = Math.max(spec.hp, spec.tq, run.peakHp, run.peakTq, previous ? Math.max(previous.peakHp, previous.peakTq) : 0) * 1.14;
-      const lo = run.start, hi = spec.revLimit;
-      const px = (r) => 30 + ((r - lo) / (hi - lo)) * (w - 40), py = (v) => h - 16 - (v / max) * (h - 30);
+      const max = Math.max(spec.hp, spec.tq, run.peakHp, run.peakTq, reference ? Math.max(reference.hp, reference.tq) : 0, shown ? Math.max(shown.hp, shown.tq) : 0) * 1.12;
+      const lo = run.start, hi = spec.revLimit, top = 20;
+      const px = (r) => 30 + ((r - lo) / (hi - lo)) * (w - 40), py = (v) => h - 15 - (v / max) * (h - 15 - top);
       c.fillStyle = linear(c, 0, 0, 0, h, [[0, '#0f131f'], [1, '#080a10']]);
       c.fillRect(0, 0, w, h);
       c.lineWidth = 1;
-      c.font = '600 9px "Saira Condensed", sans-serif';
+      c.font = font(9, 600);
       c.textBaseline = 'middle';
       const step = max > 900 ? 400 : max > 450 ? 200 : max > 220 ? 100 : 50;
       for (let v = 0; v < max; v += step) {
@@ -202,7 +344,7 @@
       c.textAlign = 'center';
       for (let r = Math.ceil(lo / 1000) * 1000; r <= hi; r += 1000) {
         c.strokeStyle = 'rgba(255,255,255,.05)';
-        c.beginPath(); c.moveTo(px(r), 12); c.lineTo(px(r), h - 16); c.stroke();
+        c.beginPath(); c.moveTo(px(r), top); c.lineTo(px(r), h - 15); c.stroke();
         c.fillStyle = '#6f7892'; c.fillText(r / 1000 + 'k', px(r), h - 7);
       }
       const trace = (pts, index, color, width, dash) => {
@@ -211,31 +353,55 @@
         pts.forEach((p, i) => c[i ? 'lineTo' : 'moveTo'](px(p[0]), py(p[index])));
         c.strokeStyle = color; c.lineWidth = width; c.setLineDash(dash || []); c.stroke(); c.setLineDash([]);
       };
-      if (previous) { trace(previous.points, 1, 'rgba(255,70,90,.38)', 1.4, [4, 3]); trace(previous.points, 2, 'rgba(255,190,60,.34)', 1.4, [4, 3]); }
-      for (const [index, color, fill] of [[2, '#ffb020', 'rgba(255,176,32,.12)'], [1, '#ff2e45', 'rgba(255,46,69,.18)']]) {
-        if (run.points.length > 1) {
-          c.beginPath();
-          c.moveTo(px(run.points[0][0]), py(0));
-          run.points.forEach((p) => c.lineTo(px(p[0]), py(p[index])));
-          c.lineTo(px(run.points[run.points.length - 1][0]), py(0));
-          c.fillStyle = fill; c.fill();
-          trace(run.points, index, color, 2.4);
+      if (shown && reference) {
+        // Power gained over the reference, filled in green.
+        c.fillStyle = 'rgba(46,230,160,.3)';
+        for (let i = 1; i < shown.points.length; i++) {
+          const a = shown.points[i - 1], b = shown.points[i];
+          const ra = at(reference.points, a[0], 1), rb = at(reference.points, b[0], 1);
+          if (ra === null || rb === null || (a[1] <= ra + 1 && b[1] <= rb + 1)) continue;
+          c.beginPath(); c.moveTo(px(a[0]), py(a[1])); c.lineTo(px(b[0]), py(b[1])); c.lineTo(px(b[0]), py(Math.min(rb, b[1]))); c.lineTo(px(a[0]), py(Math.min(ra, a[1]))); c.fill();
         }
       }
-      if (run.points.length) {
+      if (reference) { trace(reference.points, 1, 'rgba(255,120,135,.75)', 1.5, [4, 3]); trace(reference.points, 2, 'rgba(255,205,110,.7)', 1.5, [4, 3]); }
+      if (shown) {
+        for (const [index, color] of [[2, '#ffb020'], [1, '#ff2e45']]) trace(shown.points, index, color, 2.4);
         const mark = (r, v, color) => { c.beginPath(); c.arc(px(r), py(v), 3.4, 0, TAU); c.fillStyle = color; c.fill(); c.strokeStyle = '#fff'; c.lineWidth = 1; c.stroke(); };
-        mark(run.peakTqRpm, run.peakTq, '#ffb020');
-        mark(run.peakHpRpm, run.peakHp, '#ff2e45');
-        const head = run.points[run.points.length - 1];
-        if (run.pulling && !run.done) { c.strokeStyle = 'rgba(255,255,255,.35)'; c.beginPath(); c.moveTo(px(head[0]), 8); c.lineTo(px(head[0]), h - 16); c.stroke(); }
-      } else {
-        c.fillStyle = run.blown ? '#ff5a68' : '#8d97b3'; c.font = '700 12px "Saira Condensed", sans-serif'; c.textAlign = 'center';
-        c.fillText(run.blown ? 'ENGINE BLOWN' : 'HOLD THE GAS TO START A PULL', w / 2 + 10, h / 2);
+        if (shown.hpRpm) { mark(shown.tqRpm, shown.tq, '#ffb020'); mark(shown.hpRpm, shown.hp, '#ff2e45'); }
       }
-      c.textAlign = 'left'; c.font = '800 10px "Saira Condensed", sans-serif';
-      c.fillStyle = '#ff2e45'; c.fillText('HP', 34, 8);
-      c.fillStyle = '#ffb020'; c.fillText('NM', 52, 8);
-      if (previous) { c.fillStyle = '#8d97b3'; c.fillText('- - LAST RUN', 72, 8); }
+      if (run.pulling && !run.done && run.points.length) {
+        const head = run.points[run.points.length - 1];
+        c.strokeStyle = 'rgba(255,255,255,.35)'; c.lineWidth = 1; c.beginPath(); c.moveTo(px(head[0]), top); c.lineTo(px(head[0]), h - 15); c.stroke();
+      }
+      if (!shown) {
+        c.fillStyle = '#8d97b3'; c.font = font(12, 700); c.textAlign = 'center';
+        c.fillText('HOLD THE GAS TO START A PULL', w / 2 + 10, (h + top) / 2);
+      }
+
+      // Before and after, in figures.
+      c.textAlign = 'left'; c.font = font(10);
+      let tx = 7;
+      const write = (text, color) => { c.fillStyle = color; c.fillText(text, tx, 10); tx += c.measureText(text).width + 6; };
+      const whole = run.points.length > 1 ? run.done : !!shown;
+      // The pull just saved as "before" has nothing to show against itself yet.
+      const itself = reference && shown && reference.name === 'BEFORE' && Math.round(reference.hp) === Math.round(shown.hp) && Math.round(reference.tq) === Math.round(shown.tq);
+      if (itself && whole) {
+        write('HP', '#ff2e45');
+        write('NM', '#ffb020');
+        write(w > 470 ? 'SAVED AS "BEFORE" · TUNE IT AND PULL AGAIN' : 'SAVED AS "BEFORE"', '#2ee6a0');
+      } else if (reference && shown && whole) {
+        const gain = (now, was) => (Math.round(now) >= Math.round(was) ? '+' : '−') + Math.abs(Math.round(now) - Math.round(was));
+        const color = (now, was) => (Math.round(now) > Math.round(was) ? '#2ee6a0' : Math.round(now) < Math.round(was) ? '#ff5a68' : '#aab2c8');
+        const wide = w > 470;
+        write(wide ? `${reference.name} ${Math.round(reference.hp)} → ${Math.round(shown.hp)} HP` : 'HP', '#ff6b79');
+        write(gain(shown.hp, reference.hp), color(shown.hp, reference.hp));
+        write(wide ? `${Math.round(reference.tq)} → ${Math.round(shown.tq)} NM` : 'NM', '#ffc04d');
+        write(gain(shown.tq, reference.tq), color(shown.tq, reference.tq));
+      } else {
+        write('HP', '#ff2e45');
+        write('NM', '#ffb020');
+        if (reference) write(`- - ${reference.name}`, '#8d97b3');
+      }
     }
 
     function loop(now) {
@@ -244,35 +410,53 @@
       const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
       last = now;
       t += dt;
-      const finished = run.step(dt, { gas, nos });
-      fanA += dt * (run.pulling ? 24 : 7);
+      const finished = drive(dt);
+
+      // Wheels and rollers: driven while in gear, then running down under their own weight.
+      if (run.blown) roll = 0;
+      else if (run.pulling) roll += ((run.rpm / spec.revLimit) * 46 - roll) * Math.min(1, dt * 5);
+      else if (gas) roll += (8 - roll) * Math.min(1, dt * 3);
+      else roll = Math.max(0, roll - 11 * dt);
+      wheelA = (wheelA + Math.min(roll, 34) * dt) % TAU;
+      rollerA = (rollerA + Math.min(roll, 26) * 1.6 * dt) % TAU;
+      fanA = (fanA + dt * (engineOn() ? 17 : 2.5)) % TAU;
+
+      // The body squats under load and rocks as the engine is blipped.
+      const load = run.pulling ? (spec.drive === 'FWD' ? -0.006 : 0.006) : 0;
+      const kick = clamp(((run.rpm - wasRpm) / Math.max(dt, 1e-3)) * 5e-7, -0.006, 0.006);
+      const rock = engineOn() && run.rpm < spec.idle + 500 ? Math.sin(t * 11) * 0.0022 * (spec.lope || 0) : 0;
+      wasRpm = run.rpm;
+      pitch += (load + (run.pulling ? 0 : kick) + rock - pitch) * Math.min(1, dt * 9);
+
+      const bang = engineOn() ? crackle.step(dt, { gas: gas || revving ? 1 : 0, rpm: run.rpm, pops: spec.pops, als: spec.als, loud: spec.loud, pop: spec.pop }) : 0;
+      if (bang) { flameT = bang === 2 ? 0.16 : 0.09; flameBig = bang === 2; hue = G.FX.pick(spec.pop.hue); }
+      if (run.limiter && spec.loud >= 1 && Math.random() < 0.3) { flameT = 0.07; flameBig = false; hue = G.FX.pick(spec.pop.hue); }
+      if (run.nosOn && Math.random() < 0.25) flameT = 0.06;
 
       if (sound) {
-        sound.update(run.rpm, run.blown ? 0 : gas, run.boost, { limiter: run.limiter, nos: run.nosOn, gain: run.blown ? 0 : 1, temp: run.temp });
-        quiet = !gas && run.rpm <= PHYS.IDLE + 10 ? quiet + dt : 0;
-        if (quiet > 2.5 || run.blown) { sound.stop(); sound = null; quiet = 0; }
+        sound.update(run.rpm, run.blown ? 0 : gas || pedal, run.boost, { limiter: run.limiter, nos: run.nosOn, gain: run.blown ? 0 : 1, temp: run.temp, bang, popGain: spec.pop.gain, als: spec.als });
+        quiet = !gas && !revving && run.rpm <= spec.idle + 200 && !crackle.left ? quiet + dt : 0;
+        if (quiet > 2.5 || run.blown) { sound.stop(); sound = null; quiet = 0; started = false; }
       }
       drawScene(dt);
       drawGraph();
-      if (opts.onData) opts.onData(run);
-      if (finished && opts.onDone) opts.onDone({ hp: Math.round(run.peakHp), tq: Math.round(run.peakTq) });
-      if (run.blown && !blownTold) { blownTold = true; AUDIO.sfx.boom(); if (opts.onBlow) opts.onBlow(); }
+      if (opts.onData) opts.onData(run, manifold(), lightest > 0.95);
+      if (finished && opts.onDone) opts.onDone(runOf(run), lightest > 0.95);
+      if (run.blown && !blownTold) { blownTold = true; started = false; AUDIO.sfx.boom(); if (opts.onBlow) opts.onBlow(); }
       if (!dead) raf = requestAnimationFrame(loop);
     }
 
     const api = {
       run,
       spec,
-      press(on) {
-        gas = on && !run.blown ? 1 : 0;
-        if (gas && !sound) {
-          sound = AUDIO.createEngine(spec.eng, spec.sound);
-          quiet = 0;
-        }
-      },
+      // Gas, 0 to 1: in gear on the rollers, making a pull.
+      press(value) { gas = run.blown ? 0 : Number(value); if (gas) start(); },
+      // Rev: out of gear.
+      rev(on) { revving = !!on && !run.blown; if (revving) start(); },
       nitrous(on) { nos = !!on; },
-      // The run to compare against next time.
-      last: () => (run.points.length > 20 ? { points: run.points.slice(), peakHp: run.peakHp, peakTq: run.peakTq } : ghost()),
+      compareWith(record) { reference = record; },
+      // The last whole curve, to show next time the bay is opened.
+      last: () => (run.points.length > 20 ? Object.assign(runOf(run), { hpRpm: run.peakHpRpm, tqRpm: run.peakTqRpm }) : opts.previous || null),
       destroy() {
         if (dead) return;
         dead = true;
@@ -285,5 +469,5 @@
     return api;
   }
 
-  G.DYNO = { create };
+  G.DYNO = { create, pullOf };
 })(window.G);

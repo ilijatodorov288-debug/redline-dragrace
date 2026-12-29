@@ -1,7 +1,7 @@
 (function (G) {
   'use strict';
   const { DATA, PHYS, AUDIO, RACE, RENDER, SCENE, GAUGES, ENGINEVIEW, DYNO, GARAGE, CREDITS, BENCH, CONTROLS, ICONS } = G;
-  const { CAREER, CATALOG, KIT, SHOP, DRAGFIT, CRATES, RACEMENU, RESULTS, SHOPSCENE, TUTOR, KITS, RIMS, RIMEDIT } = G;
+  const { CAREER, CATALOG, KIT, SHOP, DRAGFIT, CRATES, RACEMENU, RESULTS, SHOPSCENE, TUTOR, RIMS, RIMEDIT, PARTSMENU } = G;
   const { money, btn, seg, badge, classOfBuild } = KIT;
   const { TYPE_NAME, BLOWER_NAME, choices, nextBuild, label, chips } = CATALOG;
   const { canvas, linear, radial } = RENDER;
@@ -16,7 +16,7 @@
   const UI = (G.UI = { width: 844, scale: 1, rotated: false });
 
   // ---------- catalogue of looks ----------
-  const PAINTS = ['#e01010', '#ff5a1f', '#f2c200', '#9ad014', '#10a060', '#14b8c8', '#1c50c8', '#14307a', '#7a1fa0', '#e850a0', '#7d1022', '#f4f4ee', '#aeb5c2', '#5b626e', '#181820', '#b8935a', '#f55a06'];
+  const PAINTS = ['#e01010', '#ff5a1f', '#f2c200', '#9ad014', '#10a060', '#14b8c8', '#1c50c8', '#14307a', '#7a1fa0', '#e850a0', '#7d1022', '#f4f4ee', '#aeb5c2', '#5b626e', '#181820', '#b8935a', '#f55a06', '#0f8cfb'];
   const RIM_COLORS = ['', '#d0d4dc', '#f8f8f8', '#2a2c33', '#565c68', '#c9a13b', '#c87840', '#e0262e', '#2f7bff', '#2ee67a'];
   const CALIPERS = ['#d8202c', '#f2c200', '#2f7bff', '#2ee67a', '#ff5a1f', '#14151a', '#e8ecf4'];
   const DECAL_COLORS = ['#f4f6fa', '#101116', '#e0262e', '#ff8a1f', '#f2c200', '#2ee67a', '#2f7bff', '#e850a0'];
@@ -25,48 +25,30 @@
   const item = (v, name, price) => ({ v, name, price });
   const colors = (list, price) => ({ color: true, items: list.map((c) => item(c, c ? '' : 'Stock', c ? price : 0)) });
   const names = (list) => ({ items: list.map((x) => item(...x)) });
-  const toggle = (name, price) => names([[false, 'Off', 0], [true, name, price]]);
-  const numbered = (rows) => ({ items: rows.map((r, i) => item(i, r.name, r.price)) });
+  // The newest set of photographed rims is offered first. A rim's number is its place in RIMS.LIST.
+  const photoRims = RIMS.LIST.map(([name, cost], i) => [RIMS.FIRST + i, name, cost]);
+  const PHOTO_RIMS = photoRims.slice(20).concat(photoRims.slice(0, 20));
 
   const LOOKS = {
     paint: Object.assign({ label: 'Color' }, colors(PAINTS, 500)),
     finish: Object.assign({ label: 'Finish' }, names([['gloss', 'Gloss', 0], ['metallic', 'Metallic', 800], ['matte', 'Matte', 1200], ['pearl', 'Pearl', 2000], ['chrome', 'Chrome', 5000]])),
-    wheel: Object.assign({ label: 'Wheels', wheels: true }, names([[-1, 'Stock', 0], ...RIMS.LIST.map(([name, cost], i) => [RIMS.FIRST + i, name, cost]), [0, 'Five Star', 900], [1, 'Six Spoke', 900], [2, 'Mesh', 1400], [3, 'Split Five', 1500], [4, 'Deep Dish', 1800], [5, 'Aero', 1200], [6, 'Ten Spoke', 1600], [7, 'Drag', 2500], [8, 'Seven', 1300], [9, 'Y-Spoke', 2200], [10, 'Fine Mesh', 2600], [11, 'Turbofan', 2000], [12, 'Muscle', 1100], [13, 'Twin Six', 1700], ...KITS.RIMS])),
+    wheel: Object.assign({ label: 'Wheels', wheels: true }, names([[-1, 'Stock', 0], ...PHOTO_RIMS, [0, 'Five Star', 900], [1, 'Six Spoke', 900], [2, 'Mesh', 1400], [3, 'Split Five', 1500], [4, 'Deep Dish', 1800], [5, 'Aero', 1200], [6, 'Ten Spoke', 1600], [7, 'Drag', 2500], [8, 'Seven', 1300], [9, 'Y-Spoke', 2200], [10, 'Fine Mesh', 2600], [11, 'Turbofan', 2000], [12, 'Muscle', 1100], [13, 'Twin Six', 1700], [14, 'Twin Blade', 1600], [15, 'Swirl', 2100], [16, 'Honeycomb', 1900], [17, 'Tri Spoke', 1700], [18, 'Split Y', 2300], [19, 'Concave', 2800], [20, 'Cross Lace', 2400], [21, 'Star', 1400], [22, 'Beadlock', 2000], [23, 'Monoblock', 3200]])),
     rim: Object.assign({ label: 'Rim color' }, colors(RIM_COLORS, 300)),
     rimSize: Object.assign({ label: 'Rim size' }, names([[-1, 'Stock', 0], [0, '17 in', 400], [1, '18 in', 600], [2, '19 in', 900]])),
     caliper: Object.assign({ label: 'Calipers' }, colors(CALIPERS, 200)),
-    wing: Object.assign({ label: 'Spoiler' }, names([[-1, 'Stock', 0], [0, 'Delete', 0], [1, 'Lip', 400], [4, 'Ducktail', 700], [2, 'Sport', 1100], [3, 'GT Wing', 2200], [5, 'Swan Neck', 3500], ...KITS.WINGS])),
-    lip: Object.assign({ label: 'Front lip' }, numbered(KITS.NAMES.lip)),
-    skirt: Object.assign({ label: 'Sides' }, toggle('Skirts', 700)),
-    diffuser: Object.assign({ label: 'Diffuser' }, numbered(KITS.NAMES.diffuser)),
-    carbon: Object.assign({ label: 'Carbon' }, toggle('Carbon kit', 1800)),
-    widebody: Object.assign({ label: 'Arches' }, toggle('Widebody', 4500)),
-    front: Object.assign({ label: 'Front bumper' }, numbered(KITS.NAMES.front)),
-    rear: Object.assign({ label: 'Rear bumper' }, numbered(KITS.NAMES.rear)),
-    hood: Object.assign({ label: 'Hood' }, numbered(KITS.NAMES.hood)),
-    roof: Object.assign({ label: 'Roof' }, numbered(KITS.NAMES.roof)),
-    tips: Object.assign({ label: 'Exhaust tips' }, numbered(KITS.NAMES.tips)),
     decal: Object.assign({ label: 'Vinyl' }, names([[0, 'None', 0], [1, 'Stripes', 250], [2, 'Swoosh', 500], [3, 'Two Tone', 600], [4, 'Flames', 700], [5, 'Number', 400], [6, 'Checker', 600], [7, 'Slash', 500]])),
     decalColor: Object.assign({ label: 'Vinyl color' }, colors(DECAL_COLORS, 0)),
     glow: Object.assign({ label: 'Underglow' }, colors(GLOWS, 800)),
     xenon: Object.assign({ label: 'Headlights' }, colors(XENONS, 400)),
     tint: Object.assign({ label: 'Window tint' }, names([[0, 'Clear', 0], [1, 'Smoke', 300], [2, 'Limo', 500]])),
     ride: Object.assign({ label: 'Ride height' }, names([[0, 'Stock', 0], [1, 'Lowered', 500], [2, 'Slammed', 900], [3, 'Dumped', 1400]])),
-    photoKit: Object.assign({ label: 'Body kit' }, numbered([{ name: 'None', price: 0 }, ...G.PHOTO.kits('aventador')])),
   };
-  // A photo kit is a whole set of body parts: fitting one takes the bolt-on ones off, and the other way round.
-  const BOLT_ON = ['front', 'rear', 'lip', 'diffuser', 'skirt', 'widebody', 'wing'];
-  function wear(build, changes) {
-    Object.assign(build, changes);
-    if (changes.photoKit) for (const k of BOLT_ON) build[k] = LOOKS[k].items[0].v;
-    else if (BOLT_ON.some((k) => k in changes && changes[k] !== LOOKS[k].items[0].v)) build.photoKit = 0;
-    return build;
-  }
+  // The order photo kits are offered in, the same for every car that has them.
+  const KIT_ORDER = ['JDM', 'Race', 'Widebody', 'OEM+', 'Drag', 'Street'];
   const STYLE_TABS = [
     ['paint', 'Paint', ['paint', 'finish']],
     ['kits', 'Kits', []],
-    ['bumpers', 'Bumpers', ['front', 'rear', 'lip', 'diffuser']],
-    ['aero', 'Body', ['wing', 'hood', 'roof', 'tips', 'skirt', 'widebody', 'carbon']],
+    ['parts', 'Parts', []],
     ['wheels', 'Wheels', ['wheel', 'rimSize']],
     ['vinyl', 'Vinyls', ['decal', 'decalColor']],
     ['lights', 'Lights', ['glow', 'xenon', 'tint']],
@@ -93,9 +75,9 @@
   const NAV = [['garage', 'Garage'], ['dealer', 'Dealer'], ['shop', 'Shop'], ['bench', 'Engine'], ['build', 'Workshop'], ['tune', 'Tuning'], ['dyno', 'Dyno'], ['paint', 'Style'], ['race', 'Race']];
 
   // ---------- state ----------
-  const fresh = () => ({ v: 2, ts: 0, cash: START_CASH, xp: 0, crateXp: 0, crates: { street: 1, pro: 0, legend: 0 }, cup: null, trophies: [], cars: [], current: null, beaten: [], pinks: [], units: 'kmh', box: 'auto', volume: 0.8, scene: 'strip', traffic: 'light', best: {}, top: 0, sprint: { kmh: 0, mph: 0 }, cruiseBest: 0, tut: 0, art: 1 });
+  const fresh = () => ({ v: 2, ts: 0, cash: START_CASH, xp: 0, crateXp: 0, crates: { street: 1, pro: 0, legend: 0 }, cup: null, trophies: [], cars: [], current: null, beaten: [], pinks: [], units: 'kmh', box: 'auto', volume: 0.8, scene: 'strip', traffic: 'light', dash: 'color', best: {}, top: 0, sprint: { kmh: 0, mph: 0 }, cruiseBest: 0, tut: 0, mia: false, art: 2 });
   let save = fresh();
-  let view = { screen: 'garage', tab: 'induction', peek: false, styleTab: 'paint', meters: 402, kind: 'drag', cls: null, shop: { cat: 'floor', part: null, level: null }, menu: null, crate: null, result: null, confirm: null, settings: false, credits: false, cars: false, dealer: null, tuneTab: 'engine', look: {}, swapPage: 0, trial: null, last: null };
+  let view = { screen: 'garage', tab: 'induction', peek: false, styleTab: 'paint', meters: 402, kind: 'drag', cls: null, shop: { cat: 'floor', part: null, level: null }, menu: null, crate: null, result: null, confirm: null, settings: false, credits: false, cars: false, dealer: null, tuneTab: 'engine', compare: 'before', look: {}, part: 'front', swapPage: 0, trial: null, last: null };
   let cloudDoc = null, cloudReady = false, writing = false, dirty = false, idleSound = null;
 
   // ---------- persistence ----------
@@ -131,6 +113,29 @@
     return Object.assign({}, c, { owned, build: Object.assign({}, c.build, { parts, tune }) });
   }
 
+  // The drawn body parts have left the game: what was paid for one goes back into the wallet.
+  const BUMPERS = [0, 900, 2400, 2800, 1900, 2100, 1700, 2200, 1800, 1600, 3200];
+  const GONE = {
+    front: BUMPERS, rear: BUMPERS,
+    lip: [0, 600, 1100, 700, 800, 650, 1400, 1200, 1300, 750, 1500],
+    diffuser: [0, 900, 1500, 2600, 1200, 1800, 1000, 1100, 1700, 2200, 1300],
+    hood: [0, 700, 900, 1400, 1100, 2000, 1000, 1600, 2400, 1300, 900],
+    roof: [0, 1600, 600, 900, 800, 500, 900, 400, 700, 850, 450],
+    tips: [0, 300, 500, 900, 700, 550, 1400, 800, 900, 1200, 2000],
+    wing: [0, 400, 1100, 2200, 700, 3500, 1900, 4200, 1500, 3800, 2100, 1700, 2600],
+    skirt: { true: 700 }, widebody: { true: 4500 }, carbon: { true: 1800 },
+  };
+  function refund(c) {
+    const carId = c && c.build && c.build.carId;
+    if (!DATA.CAR[carId] || !Array.isArray(c.looks)) return 0;
+    return c.looks.reduce((sum, entry) => {
+      const [key, v] = String(entry).split(':');
+      // The first saves wrote the lip and diffuser as on or off.
+      const price = GONE[key] && GONE[key][v === 'true' && Array.isArray(GONE[key]) ? 1 : v];
+      return sum + CAREER.lookPrice(price || 0, carId);
+    }, 0);
+  }
+
   function cleanCar(c) {
     if (!c || !DATA.CAR[c.build && c.build.carId] || !DATA.ENGINE[c.build.engineId]) return null;
     const src = c.build;
@@ -142,29 +147,30 @@
     // Older saves stored the default silver rim on every car, hiding the factory wheel colour.
     if (src.finish === undefined && b.rim === '#d0d4dc') b.rim = '';
     b.finish = LOOKS.finish.items.some((i) => i.v === src.finish) ? src.finish : 'gloss';
-    b.wing = num(src.wing, -1, 12, -1) | 0;
     b.wheel = num(src.wheel, -1, RIMS.FIRST + RIMS.LIST.length - 1, -1) | 0;
     // Part colours, kept for each rim design that has been painted.
     for (const [id, from] of Object.entries(src.rimPaint || {})) {
       const job = Object.fromEntries(RIMS.PARTS.map(([part]) => [part, from && from[part]]).filter(([, hex]) => HEX.test(hex)));
       if (+id >= -1 && +id < RIMS.FIRST + RIMS.LIST.length && Object.keys(job).length) b.rimPaint = Object.assign(b.rimPaint || {}, { [+id]: job });
     }
-    // Splitter and diffuser were on/off before there was a choice of them.
-    for (const k of ['front', 'rear', 'lip', 'diffuser', 'hood', 'roof', 'tips']) b[k] = num(+src[k], 0, 10, 0) | 0;
     b.rimSize = num(src.rimSize, -1, 2, -1) | 0;
     b.photoKit = num(src.photoKit, 0, G.PHOTO.kits(src.carId).length, 0) | 0;
+    b.body = G.BODY.clean(src.carId, src.body);
     b.tint = num(src.tint, 0, 2, 0) | 0;
     b.ride = num(src.ride, 0, 3, 0) | 0;
     b.decal = num(src.decal, 0, 7, src.stripe ? 1 : 0) | 0;
-    for (const k of ['skirt', 'carbon', 'widebody']) b[k] = !!src[k];
     return {
       uid: String(c.uid).replace(/[^a-z0-9]/gi, ''), build: b, owned: Object.assign({}, c.owned), blown: !!c.blown,
+      spot: Number.isInteger(c.spot) && c.spot >= 0 && c.spot < DATA.MAX_CARS ? c.spot : undefined,
       // One best pull per engine, so swapping back and forth cannot earn the same figure twice.
       dyno: Object.fromEntries(Object.entries(c.dyno || {}).filter(([id, r]) => DATA.ENGINE[id] && r && Number.isFinite(r.hp) && Number.isFinite(r.tq))
         .map(([id, r]) => [id, { hp: num(r.hp, 0, 9999, 0), tq: num(r.tq, 0, 9999, 0) }])),
+      // The curve of the pull each engine is compared with: [rpm, hp, Nm] rows.
+      dynoBefore: Object.fromEntries(Object.entries(c.dynoBefore || {}).filter(([id, r]) => DATA.ENGINE[id] && r && Array.isArray(r.points))
+        .map(([id, r]) => [id, { hp: num(r.hp, 0, 9999, 0), tq: num(r.tq, 0, 9999, 0), points: r.points.filter((p) => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite)).slice(0, 80) }])),
       engines: (Array.isArray(c.engines) ? c.engines : []).filter((e) => DATA.ENGINE[e]),
       engineParts: Object.assign({}, c.engineParts),
-      looks: (Array.isArray(c.looks) ? c.looks : src.stripe ? ['decal:1'] : []).filter((x) => typeof x === 'string').map((x) => x.replace(/^(lip|diffuser):true$/, '$1:1')),
+      looks: (Array.isArray(c.looks) ? c.looks : src.stripe ? ['decal:1'] : []).filter((x) => typeof x === 'string' && !GONE[x.split(':')[0]]),
     };
   }
 
@@ -177,11 +183,15 @@
     out.xp = num(s.xp, 0, 1e9, 0);
     const cars = Array.isArray(s.cars) ? s.cars : [];
     out.cars = (s.v >= 2 ? cars : cars.map(upgradeCar)).map(cleanCar).filter(Boolean);
-    // The Aventador's factory colour changed with its new picture: one still wearing the old lime takes it.
-    if (!s.art) out.cars.forEach((c) => { if (c.build.carId === 'aventador' && c.build.paint === '#9ad014') c.build.paint = DATA.CAR.aventador.color; });
+    if (!out.unlimited) out.cash += cars.reduce((sum, c) => sum + refund(c), 0);
+    // A car's factory colour changes when it gets a new picture: one still wearing the old one takes it.
+    const repictured = (carId, was) => out.cars.forEach((c) => { if (c.build.carId === carId && c.build.paint === was) c.build.paint = DATA.CAR[carId].color; });
+    if (!s.art) repictured('aventador', '#9ad014');
+    if (!(s.art >= 2)) repictured('chiron', '#14307a');
     out.current = out.cars.some((c) => c.uid === s.current) ? s.current : out.cars[0] ? out.cars[0].uid : null;
     out.beaten = (Array.isArray(s.beaten) ? s.beaten : []).filter((id) => DATA.RIVAL[id]);
     out.units = s.units === 'mph' ? 'mph' : 'kmh';
+    out.dash = s.dash === 'basic' ? 'basic' : 'color';
     // Saves from before the clutch box only knew automatic or manual paddles.
     out.box = BENCH.BOXES.includes(s.box) ? s.box : s.auto === false ? 'paddle' : 'auto';
     out.pinks = (Array.isArray(s.pinks) ? s.pinks : []).filter((id) => DATA.RIVAL[id]);
@@ -193,6 +203,7 @@
     for (const u of ['kmh', 'mph']) out.sprint[u] = num(s.sprint && s.sprint[u], 0, 1000, 0);
     out.cruiseBest = num(s.cruiseBest, 0, 1e9, 0);
     out.tut = s.tut === 'done' ? 'done' : 0;
+    out.mia = s.mia === true;
     // A save from before crates arrives with a few to open.
     const crates = s.crates || { street: 2, pro: 1 };
     for (const t of CAREER.CRATE_TYPES) out.crates[t] = Math.floor(num(crates[t], 0, 999, 0));
@@ -267,6 +278,12 @@
   const cheapest = Math.min(...DATA.CARS.map((c) => c.price));
   // Losing must never leave the player with neither a car nor the money for one.
   const canBet = () => save.cars.length > 1 || save.cash >= cheapest;
+  // Says so when every parking space is taken.
+  const garageFull = () => {
+    if (save.cars.length < DATA.MAX_CARS) return false;
+    toast('All ' + DATA.MAX_CARS + ' spaces are taken: sell a car first');
+    return true;
+  };
   const unlocked = (i) => i === 0 || save.beaten.includes(DATA.RIVALS[i - 1].id) || save.beaten.includes(DATA.RIVALS[i].id);
 
   // How each driver's car looks. The 13 rivals keep their own; ladder drivers get one from their name.
@@ -282,9 +299,11 @@
     b.wheel = [-1, -1, 0, 4, 1, 3, 2, 5, 7, 6, -1, -1, -1][i % 13];
     b.tint = (listed ? i > 2 : i % 2) ? 1 : 0;
     b.glow = (listed ? i > 4 : i % 4 === 0) ? GLOWS[1 + (i % 6)] : '';
-    // Past the first two rivals they run body kits, and so does one ladder driver in three.
-    const kit = listed ? [-1, -1, 0, 3, 4, 1, 7, 2, 5, 9, 8, 6, 2][i] : i % 3 === 0 ? i % KITS.KITS.length : -1;
-    if (kit >= 0) Object.assign(b, KITS.KITS[kit].look);
+    // Past the first two rivals they sit lower, and those in a car with body kits wear one.
+    if (listed ? i > 1 : i % 3 === 0) {
+      b.ride = 1 + (i % 2);
+      if (G.PHOTO.kits(r.car).length) b.photoKit = 1 + (i % G.PHOTO.kits(r.car).length);
+    }
     return b;
   };
 
@@ -292,10 +311,10 @@
   function wonCar(rival) {
     const build = G.rivalBuild(rival);
     const owned = Object.fromEntries(Object.entries(build.parts).filter(([, level]) => level).map(([id, level]) => [id, [level]]));
-    // Whatever kit pieces the car arrives with are yours too.
-    const fitted = Object.keys(KITS.STOCK).filter((k) => build[k] !== undefined && build[k] !== KITS.STOCK[k]);
+    // Whatever the car arrives wearing is yours too.
+    const fitted = [['ride', 0], ['wheel', -1], ['photoKit', 0]].filter(([k, stock]) => build[k] !== undefined && build[k] !== stock).map(([k]) => k);
     const looks = ['paint', 'rim', 'decal', ...fitted].map((k) => k + ':' + build[k]);
-    return cleanCar({ uid: 'p' + Date.now().toString(36), build, owned, looks, engines: [], engineParts: {}, blown: false, dyno: {} });
+    return cleanCar({ uid: 'p' + Date.now().toString(36), build, owned, looks, engines: [], engineParts: {}, blown: false, dyno: {}, dynoBefore: {} });
   }
 
   function toast(text) {
@@ -326,7 +345,8 @@
 
   // A row that shows whole cards only, a page at a time: swipe it or use the arrows.
   const arrow = (dir, label) => `<button class="pg ${dir < 0 ? 'prev' : 'next'}" data-act="page" data-n="${dir}" aria-label="${label}">${dir < 0 ? '‹' : '›'}</button>`;
-  const pages = (key, kind, cls, inner) => `<div class="pages ${kind}">${arrow(-1, 'Back')}<div class="${cls} scroll snap" data-key="${key}" data-focus="${kind === 'dealer' ? '.card.on' : kind.startsWith('looks') ? '.tile.on' : '.rival.next'}">${inner}</div>${arrow(1, 'More')}</div>`;
+  const FOCUS = { dealer: '.card.on', slots: '.on' };
+  const pages = (key, kind, cls, inner) => `<div class="pages ${kind}">${arrow(-1, 'Back')}<div class="${cls} scroll snap" data-key="${key}" data-focus="${FOCUS[kind] || (kind.startsWith('looks') ? '.tile.on' : '.rival.next')}">${inner}</div>${arrow(1, 'More')}</div>`;
   const perPage = (row) => +getComputedStyle(row).getPropertyValue('--n') || 1;
   function markPages(el) {
     const row = el.querySelector('.snap'), max = row.scrollWidth - row.clientWidth;
@@ -334,20 +354,19 @@
     el.classList.toggle('at-start', row.scrollLeft < 4);
     el.classList.toggle('at-end', row.scrollLeft > max - 4);
   }
-  function bars(spec) {
-    const row = (label, value, unit, frac) => `<div class="bar"><span>${label}</span><em>${value}<small>${unit}</small></em><i><b style="width:${pct(frac)}%"></b></i></div>`;
-    return row('Power', spec.hp, 'hp', Math.sqrt(spec.hp / 1500)) + row('Torque', spec.tq, 'Nm', Math.sqrt(spec.tq / 1650)) +
-      row('Weight', spec.kg, 'kg', 1 - (spec.kg - 850) / 1300) + row('Grip', spec.grip.toFixed(2), 'g', (spec.grip - 0.55) / 1.2);
-  }
+  const loadTone = (load) => (load > 1 ? ['Will blow', 'bad'] : load > 0.86 ? ['On the edge', 'warn'] : ['Safe', 'good']);
+  const heatTone = (r) => (r > 1.3 ? ['Too hot', 'bad'] : r > 1.1 ? ['Runs hot', 'warn'] : r > 0.98 ? ['Warm', 'warn'] : ['Cool', 'good']);
   const loadMeter = (spec) => {
-    const tone = spec.load > 1 ? ['Will blow', 'bad'] : spec.load > 0.86 ? ['On the edge', 'warn'] : ['Safe', 'good'];
+    const tone = loadTone(spec.load);
     return `<div class="load ${tone[1]}"><span>Engine stress</span><em>${tone[0]}</em><i><b style="width:${pct(spec.load / 1.25)}%"></b></i></div>`;
   };
   const heatMeter = (spec) => {
-    const r = spec.heatRatio;
-    const tone = r > 1.3 ? ['Too hot', 'bad'] : r > 1.1 ? ['Runs hot', 'warn'] : r > 0.98 ? ['Warm', 'warn'] : ['Cool', 'good'];
-    return `<div class="load ${tone[1]}"><span>Heat ${Math.round(r * 100)}%</span><em>${tone[0]}</em><i><b style="width:${pct(r / 1.6)}%"></b></i></div>`;
+    const tone = heatTone(spec.heatRatio);
+    return `<div class="load ${tone[1]}"><span>Heat ${Math.round(spec.heatRatio * 100)}%</span><em>${tone[0]}</em><i><b style="width:${pct(spec.heatRatio / 1.6)}%"></b></i></div>`;
   };
+  // The same two, small, under the engine on the tuning screen.
+  const vital = (label, share, tone, full) => `<div class="vital ${tone[1]}"><span>${label}</span><b>${Math.round(share * 100)}%</b><em>${tone[0]}</em><i><u style="width:${pct(share / full)}%"></u></i></div>`;
+  const vitals = (spec) => vital('Stress', spec.load, loadTone(spec.load), 1.25) + vital('Heat', spec.heatRatio, heatTone(spec.heatRatio), 1.6);
   // The most urgent thing wrong with a build.
   function warnings(car, spec) {
     const list = [];
@@ -442,60 +461,52 @@
 
   const ownsLook = (car, key, it) => it.price === 0 || car.looks.includes(key + ':' + it.v) || (key === 'paint' && it.v === DATA.CAR[car.build.carId].color);
 
-  // The factory body, then the ten kits.
-  const KIT_CARDS = [{ name: 'Factory', look: KITS.STOCK }].concat(KITS.KITS);
-  // Looks with a picture on their tile.
-  const PICTURED = ['wheel', 'front', 'rear', 'lip', 'diffuser', 'hood', 'roof', 'wing', 'tips'];
-  const lookItem = (key, v) => LOOKS[key].items.find((it) => it.v === v);
-  // What is still to pay on a kit: only the pieces this car does not have yet.
-  const kitCost = (car, kit) => Object.entries(kit.look).reduce((sum, [key, v]) => {
-    const it = lookItem(key, v);
-    return sum + (ownsLook(car, key, it) ? 0 : CAREER.lookPrice(it.price, car.build.carId));
-  }, 0);
-  const wears = (build, kit) => !build.photoKit && Object.entries(kit.look).every(([key, v]) => (build[key] === undefined ? LOOKS[key].items[0].v : build[key]) === v);
+  // The car's kits by number, in the order they are offered.
+  const kitOrder = (carId) => G.PHOTO.kits(carId).map((kit, i) => i + 1)
+    .sort((a, b) => KIT_ORDER.indexOf(G.PHOTO.kits(carId)[a - 1].name) - KIT_ORDER.indexOf(G.PHOTO.kits(carId)[b - 1].name));
 
   function trialBuild(car) {
     const t = view.screen === 'paint' && view.trial;
     if (!t) return car.build;
-    return wear(Object.assign({}, car.build), t.kit === undefined ? { [t.key]: LOOKS[t.key].items[t.i].v } : fullKit(KIT_CARDS[t.kit]));
+    const build = Object.assign({}, car.build);
+    if (t.want) PARTSMENU.apply(build, t.want);
+    else if (t.kit !== undefined) PARTSMENU.setKit(build, t.kit);
+    else build[t.key] = LOOKS[t.key].items[t.i].v;
+    return build;
   }
-  // One of the ten full kits, or the factory body: either takes a photo kit off.
-  const fullKit = (kit) => Object.assign({ photoKit: 0 }, kit.look);
-  // Puts changes on the car in use, and says so if that took its photo kit off.
-  function refit(car, changes) {
-    const had = car.build.photoKit;
-    wear(car.build, changes);
-    if (had && !car.build.photoKit) toast(LOOKS.photoKit.items[had].name + ' kit taken off');
+  // Name and price of what is being tried on.
+  function trialOffer(car) {
+    const t = view.trial;
+    if (t.want) return [PARTSMENU.title(car.build.carId, t.want), PARTSMENU.total(PARTSMENU.bill(car, t.want))];
+    if (t.kit !== undefined) return [G.PHOTO.kits(car.build.carId)[t.kit - 1].name + ' kit', PARTSMENU.kitCost(car, t.kit)];
+    const it = LOOKS[t.key].items[t.i];
+    return [it.name || LOOKS[t.key].label, CAREER.lookPrice(it.price, car.build.carId)];
   }
 
   function kitCards(car, shown) {
-    const tile = (on, attr, picture, name, cost) => `<button class="tile part ${on ? 'on' : ''}" ${attr}><canvas ${picture}></canvas><span>${name}</span>${cost ? `<em>${money(cost)}</em>` : '<em class="have">Owned</em>'}</button>`;
-    const cards = KIT_CARDS.map((kit, i) => tile(wears(shown, kit), `data-act="kit" data-id="${i}"`, `data-kit="${i}"`, kit.name, kitCost(car, kit)));
-    // The car's own photo kits come right after the factory body.
-    const photo = G.PHOTO.kits(car.build.carId).map((_, i) => {
-      const it = LOOKS.photoKit.items[i + 1];
-      return tile(shown.photoKit === it.v, `data-act="look" data-id="photoKit" data-n="${it.v}"`, `data-photokit="${it.v}"`, it.name,
-        ownsLook(car, 'photoKit', it) ? 0 : CAREER.lookPrice(it.price, car.build.carId));
-    });
-    cards.splice(1, 0, ...photo);
+    const carId = car.build.carId;
+    if (!G.PHOTO.kits(carId).length) return '<p class="partnote">No body kits for this car. Kits are made for the Chiron, the Aventador and the 458.</p>';
+    const tile = (k, name, cost) => {
+      const on = k ? shown.photoKit === k : !shown.photoKit && !Object.keys(shown.body || {}).length;
+      return `<button class="tile part ${on ? 'on' : ''}" data-act="kit" data-id="${k}"><canvas data-kit="${k}"></canvas><span>${name}</span>${cost ? `<em>${money(cost)}</em>` : '<em class="have">Owned</em>'}</button>`;
+    };
+    const cards = [tile(0, 'Factory', 0)].concat(kitOrder(carId).map((k) => tile(k, G.PHOTO.kits(carId)[k - 1].name, PARTSMENU.kitCost(car, k))));
     return pages('kits', 'looks kits', 'lookrow', cards.join(''));
   }
 
   function lookTiles(car, shown, key) {
     const look = LOOKS[key];
     const value = shown[key] === undefined ? look.items[0].v : shown[key];
-    const pictured = PICTURED.includes(key);
     const tiles = look.items.map((it, i) => {
       const on = value === it.v || (look.color && !it.v && !value);
       const have = ownsLook(car, key, it);
       const tag = have ? '' : `<em>${money(CAREER.lookPrice(it.price, car.build.carId))}</em>`;
       const attr = `data-act="look" data-id="${key}" data-n="${i}"`;
       if (look.color) return `<button class="swatch ${on ? 'on' : ''}" ${attr} style="--c:${it.v || 'transparent'}" title="${it.name}">${it.v ? '' : '<b>⊘</b>'}${have ? '' : '<s></s>'}</button>`;
-      if (!pictured) return `<button class="tile ${on ? 'on' : ''}" ${attr}><span>${it.name}</span>${tag}</button>`;
-      const picture = look.wheels ? `data-wheel="${it.v}"` : `data-part="${key}:${it.v}"`;
-      return `<button class="tile part ${on ? 'on' : ''}" ${attr}><canvas ${picture}></canvas><span>${it.name}</span>${tag}</button>`;
+      if (!look.wheels) return `<button class="tile ${on ? 'on' : ''}" ${attr}><span>${it.name}</span>${tag}</button>`;
+      return `<button class="tile part ${on ? 'on' : ''}" ${attr}><canvas data-wheel="${it.v}"></canvas><span>${it.name}</span>${tag}</button>`;
     }).join('');
-    if (pictured) return pages('look-' + key, look.wheels ? 'looks wheels' : 'looks', 'lookrow', tiles);
+    if (look.wheels) return pages('look-' + key, 'looks wheels', 'lookrow', tiles);
     return `<div class="tiles ${look.items.length > 8 ? 'many' : ''}">${tiles}</div>`;
   }
 
@@ -512,7 +523,7 @@
   }
 
   // A picture at a modest resolution: a row of sharp full-size cars would cost too much memory.
-  function shot(cv, build, key) {
+  function shot(cv, build, frame) {
     const w = cv.clientWidth, h = cv.clientHeight;
     if (!cv.isConnected || !w || !h) return;
     const res = Math.min(1.6, dpr());
@@ -522,9 +533,13 @@
     c.setTransform(res, 0, 0, res, 0, 0);
     const geo = G.GEO[build.carId];
     const back = Math.max(30, G.PHOTO.overhang(geo, RENDER.lookOf(build)) + 6);
-    const [x0, x1, y0, y1] = key ? KITS.frame(geo, RENDER.shape(geo), key, build[key]) : [-back, geo.L + 30, -4, geo.H + 36];
-    const s = Math.min(w / (x1 - x0), h / (y1 - y0));
-    RENDER.drawCar(c, build, { x: w / 2 - ((x0 + x1) / 2) * s, ground: h / 2 + ((y0 + y1) / 2) * s, s, spin: 0.3, shadow: !key });
+    const [x0, x1, y0, y1] = frame || [-back, geo.L + 30, -4, geo.H + 36];
+    // A close-up may lose a little off the top and bottom so that its part reads at this size.
+    const s = Math.min(w / (x1 - x0), ((frame ? 1.35 : 1) * h) / (y1 - y0));
+    // A close-up fills its tile with car, not with the air past the nose or behind the tail.
+    const half = w / s / 2;
+    const mid = frame ? Math.max(Math.min(-10, x0) + half, Math.min(Math.max(geo.L + 10, x1) - half, (x0 + x1) / 2)) : (x0 + x1) / 2;
+    RENDER.drawCar(c, build, { x: w / 2 - mid * s, ground: h / 2 + ((y0 + y1) / 2) * s, s, spin: 0.3, shadow: !frame });
   }
 
   // ---------- screens ----------
@@ -540,6 +555,7 @@
     return `<div class="modal" data-act="closesettings"><div class="panel dialog settings" data-act="noop">
       <h3>Settings</h3>
       <div class="row between"><span>Speed units</span>${seg('units', [['kmh', 'KM/H'], ['mph', 'MPH']], save.units)}</div>
+      <div class="row between"><span>Speedometer</span>${seg('dash', [['color', 'Colorful'], ['basic', 'Basic']], save.dash)}</div>
       <div class="row between"><span>Gearbox</span>${seg('box', BENCH.BOXES.map((b) => [b, BENCH.BOX_NAME[b]]), save.box)}</div>
       <div class="row between"><span>Sound</span>${seg('volume', [[0, 'Off'], [0.4, 'Low'], [0.8, 'High'], [1, 'Max']], save.volume, true)}</div>
       <div class="row between"><span>Code</span>${save.unlimited ? '<span>Unlimited money on</span>'
@@ -549,28 +565,42 @@
     </div></div>`;
   }
 
+  function tryBody(want) {
+    const car = current();
+    AUDIO.sfx.click();
+    if (PARTSMENU.total(PARTSMENU.bill(car, want))) { view.trial = { want }; return; }
+    view.trial = null;
+    PARTSMENU.apply(car.build, want);
+    persist();
+  }
+
   const screens = {
     garage() {
       const car = current();
       if (!car) return needCar();
       const spec = PHYS.makeSpec(car.build), q = quarter(car.build);
-      const thumb = (c, extra) => `<button class="thumb ${c.uid === car.uid ? 'on' : ''} ${c.blown ? 'dead' : ''}" data-act="pick" data-id="${c.uid}"><canvas data-car="own:${c.uid}"></canvas>${extra || ''}</button>`;
-      const all = save.cars.length > 1;
-      const mine = `<div class="modal" data-act="closecars"><div class="panel dialog mycars" data-act="noop">
-          <div class="row between"><h3>My cars · ${save.cars.length}</h3>${btn('closecars', 'Close')}</div>
-          <div class="cargrid">${save.cars.map((c) => thumb(c, `<span>${DATA.CAR[c.build.carId].model}</span>`)).join('')}<button class="thumb add" data-act="nav" data-id="dealer">+<span>Buy a car</span></button></div></div></div>`;
-      const spots = Object.values(GARAGE.spots(UI.width - 64)).map((p) => `<button class="spot ${p.top ? 'up' : ''}" data-act="nav" data-id="${p.go}" style="left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.h}px" aria-label="${p.label}"><span>${p.label}</span></button>`).join('');
-      return `<canvas class="studio" id="garage-cv"></canvas>${spots}
-        <div class="plate">${badge(spec)}<h2>${spec.car.model}</h2><p>${spec.eng.name} · ${spec.drive}${record(car) ? ' · Dyno ' + record(car).hp + ' hp' : ''}</p></div>
-        <div class="panel stats"><div><b>${spec.hp}</b><small>hp</small></div><div><b>${spec.tq}</b><small>Nm</small></div><div><b>${spec.kg}</b><small>kg</small></div><div><b class="${q.blown ? 'bad' : ''}">${q.blown ? 'BLOWS' : q.time.toFixed(2)}</b><small>1/4 mile</small></div></div>
-        ${car.blown ? '<div class="blown-tag">Engine blown</div>' : ''}
-        <canvas id="revgauge" hidden></canvas>
-        <div class="thumbs">${thumb(car)}${all ? `<button class="thumb add all" data-act="cars" aria-label="All my cars"><b>${save.cars.length}</b><small>cars</small></button>` : '<button class="thumb add" data-act="nav" data-id="dealer">+</button>'}</div>
-        <div class="actions">
-          <button class="btn icon" data-act="settings" aria-label="Settings">${ICON.gear}</button>
-          ${car.blown ? scrapBtn(car) + repairBtn(car, 'big') : `<button class="btn icon" data-act="rev" aria-label="Start engine">${ICON.power}</button>` + btn('nav', 'Race', 'primary big', 'race')}
+      GARAGE.park(save.cars, car);
+      // The lot fills the page, with a button lying over each car.
+      const lot = GARAGE.layout(UI.width - 64, 390, save.cars);
+      const at = (r) => `left:${r.x.toFixed(1)}px;top:${r.y.toFixed(1)}px;width:${r.w.toFixed(1)}px;height:${r.h.toFixed(1)}px`;
+      const bays = lot.map((p) => `<button class="lotcar ${p.car === car ? 'on' : ''}" data-act="pick" data-id="${p.car.uid}" style="${at(p)}" aria-label="${DATA.CAR[p.car.build.carId].model}"></button>`).join('');
+      const thumb = (c) => `<button class="thumb ${c.uid === car.uid ? 'on' : ''} ${c.blown ? 'dead' : ''}" data-act="pick" data-id="${c.uid}"><canvas data-car="own:${c.uid}"></canvas><span>${DATA.CAR[c.build.carId].model}${c.spot === undefined ? ' · stored' : ''}</span></button>`;
+      const full = save.cars.length >= DATA.MAX_CARS, stored = save.cars.length - lot.length;
+      const mine = () => `<div class="modal" data-act="closecars"><div class="panel dialog mycars" data-act="noop">
+          <div class="row between"><h3>My cars · ${lot.length} of ${DATA.MAX_CARS} spaces${stored ? ' · ' + stored + ' stored' : ''}</h3>${btn('closecars', 'Close')}</div>
+          <div class="cargrid scroll" data-key="mine">${save.cars.map(thumb).join('')}${full ? '' : '<button class="thumb add" data-act="nav" data-id="dealer">+<span>Buy a car</span></button>'}</div></div></div>`;
+      return `<canvas class="studio" id="garage-cv"></canvas>${bays}
+        <div class="panel dock">
+          <div class="plate">${badge(spec)}<h2 class="${spec.car.model.length > 13 ? 'long' : ''}">${spec.car.model}</h2><p class="${car.blown ? 'bad' : ''}">${car.blown ? 'Engine blown' : `${spec.eng.name} · ${spec.drive}${record(car) ? ' · Dyno ' + record(car).hp + ' hp' : ''}`}</p></div>
+          ${car.blown ? `<div class="actions">${repairBtn(car, 'big')}</div>` : `<div class="stats"><div><b>${spec.hp}</b><small>hp</small></div><div><b>${spec.tq}</b><small>Nm</small></div><div><b>${spec.kg}</b><small>kg</small></div><div><b class="${q.blown ? 'bad' : ''}">${q.blown ? 'BLOWS' : q.time.toFixed(2)}</b><small>1/4 mile</small></div></div>`}
+          <div class="actions">
+            <button class="btn icon" data-act="settings" aria-label="Settings">${ICON.gear}</button>
+            <button class="btn icon count" data-act="cars" aria-label="All my cars"><b>${lot.length}/${DATA.MAX_CARS}</b><small>${stored ? '+' + stored + ' stored' : 'cars'}</small></button>
+            ${car.blown ? scrapBtn(car) : `<button class="btn icon" data-act="rev" aria-label="Start engine">${ICON.power}</button>` + btn('nav', 'Race', 'primary big', 'race')}
+          </div>
         </div>
-        ${view.credits ? creditsSheet() : view.settings ? settingsSheet(car) : view.cars && all ? mine : ''}`;
+        <canvas id="revgauge" hidden></canvas>
+        ${view.credits ? creditsSheet() : view.settings ? settingsSheet(car) : view.cars ? mine() : ''}`;
     },
 
     dealer() {
@@ -578,16 +608,18 @@
       // A new player starts on a car they can afford.
       if (!DATA.CAR[view.dealer]) view.dealer = save.cars.length ? 'silvia' : 'miata';
       const c = DATA.CAR[view.dealer];
-      AUDIO.preload([c.engine]); // so "Hear it" plays the recording on the first tap
+      AUDIO.preload([c.engine]); // so the speaker button plays the recording on the first tap
       const spec = PHYS.makeSpec(PHYS.newBuild(c.id));
       const have = save.cars.some((x) => x.build.carId === c.id);
+      const full = save.cars.length >= DATA.MAX_CARS;
       const cards = list.map((x) => `<button class="card ${x.id === c.id ? 'on' : ''}" data-act="view" data-id="${x.id}">
-          <canvas data-car="new:${x.id}"></canvas><span>${x.model}</span><em class="${save.cash >= x.price ? '' : 'poor'}">${money(x.price)}</em></button>`).join('');
-      return `<canvas class="studio show" data-studio="dealer"></canvas>
-        <div class="plate">${badge(spec)}<h2>${c.model}</h2><p>${c.make}${have ? ' · In your garage' : save.cars.length ? '' : ' · Pick your first car'}</p></div>
-        <div class="panel buy">${bars(spec)}<p class="engine">${spec.eng.name}<br>${spec.drive} · 1/4 mile ${quarter(PHYS.newBuild(c.id)).time.toFixed(2)}s</p>
-          <button class="btn primary big ${save.cash >= c.price ? '' : 'poor'}" data-act="buycar" data-id="${c.id}">Buy ${money(c.price)}</button>
-          <button class="btn" data-act="hear" data-id="${c.engine}">${ICON.sound} Hear it</button></div>
+          <canvas data-car="new:${x.id}"></canvas><span>${x.model}</span></button>`).join('');
+      return `<canvas class="studio" data-studio="dealer"></canvas>
+        <div class="plate">${badge(spec)}<h2>${c.model}</h2><p>${spec.hp} hp${have ? ' · In your garage' : save.cars.length ? '' : ' · Pick your first car'}</p></div>
+        <div class="deal">
+          <button class="btn icon" data-act="hear" data-id="${c.engine}" aria-label="Hear the engine">${ICON.sound}</button>
+          <button class="btn primary big ${save.cash >= c.price && !full ? '' : 'poor'}" data-act="buycar" data-id="${c.id}">${full ? 'Garage full' : 'Buy ' + money(c.price)}</button>
+        </div>
         ${pages('dealer', 'dealer', 'strip', cards)}`;
     },
 
@@ -684,35 +716,37 @@
         rows += row('Ignition timing', 'timing', t.timing, (t.timing > 0 ? '+' : '') + t.timing + '°', 1, L.timing);
         rows += row('Rev limit', 'revLimit', t.revLimit, t.revLimit, 100, L.revLimit);
       }
-      // The pops tab swaps the graph for the back of the car, so the colour and size can be seen.
+      // The pops tab also shows the back of the car, so the colour and size of the flames can be seen.
       const popping = view.tuneTab === 'pops';
       const quiet = popping && !t.pops && spec.loud < 2;
-      const below = popping
-        ? `<canvas id="popcar"></canvas><p class="hint">${quiet ? 'Silent for now: pick a Street or Race map, or fit a louder exhaust.' : 'Hold to rev, then let go.'}</p>`
-        : `<canvas id="dyno"></canvas><div class="meters2">${loadMeter(spec)}${heatMeter(spec)}</div>`;
+      const back = popping ? `<canvas id="popcar"></canvas><p class="hint">${quiet ? 'Silent for now: pick a Street or Race map, or fit a louder exhaust.' : 'Hold to rev, then let go.'}</p>` : '';
       return `<div class="split"><div class="list scroll" data-key="tune-${view.tuneTab}">${seg('tunetab', [['engine', 'Engine'], ['launch', 'Launch'], ['drive', 'Gearing'], ['pops', 'Pops']], view.tuneTab)}${rows}${btn('tunereset', 'Reset to stock tune')}</div>
-        <div class="dynobox"><div class="bay"><canvas id="engine-cv"></canvas>${car.blown ? '' : '<button id="rev-hold" class="hold">Hold to rev</button>'}</div>
-          ${below}</div></div>`;
+        <div class="dynobox"><div class="bay"><canvas id="engine-cv"></canvas><div class="vitals">${vitals(spec)}${car.blown ? '' : '<button id="rev-hold" class="hold">Hold to rev</button>'}</div></div>
+          ${back}</div></div>`;
     },
 
+    // The bay fills the screen: the graph is on the wall TV, the engine's temperature and strain beside the sign.
     dyno() {
       const car = current();
       if (!car) return needCar();
       const spec = PHYS.makeSpec(car.build);
       const best = record(car);
-      const read = (id, label, unit, cls) => `<div class="read ${cls}"><small>${label}</small><b id="${id}">0</b><em>${unit}</em></div>`;
-      return `<div class="cell"><canvas id="dyno-scene"></canvas><canvas id="dyno-graph"></canvas></div>
-        <aside class="console">
-          <div class="reads">${read('d-hp', 'Power', 'hp', 'hp')}${read('d-tq', 'Torque', 'Nm', 'tq')}</div>
-          <div class="panel meters">
-            <div><small>RPM</small><b id="d-rpm">0</b></div><div><small>Boost bar</small><b id="d-boost">0.00</b></div><div><small>At wheels</small><b id="d-whp">0</b></div><div><small>Coolant</small><b id="d-temp">88°</b></div>
-            <i class="revbar"><b id="d-revs"></b></i>
-            <div class="wide"><small>This pull</small><b id="d-peak">–</b></div>
-            <div class="wide"><small>Your record</small><b id="d-record">${best ? best.hp + ' hp · ' + best.tq + ' Nm' : 'none yet'}</b></div>
-            <div class="wide heat" id="d-heat" hidden><small>Engine stress</small><i><b id="d-stress"></b></i></div>
+      const compare = [['before', 'Before'], ['stock', 'Stock']].map(([id, name]) => `<button class="${view.compare === id ? 'on' : ''}" data-act="dynocmp" data-id="${id}">${name}</button>`).join('');
+      const meter = (id, label) => `<div class="meter" id="${id}-box"><small>${label}</small><b id="${id}"></b><i><u id="${id}-bar"></u></i></div>`;
+      const controls = car.blown
+        ? `<div class="fix">${repairBtn(car, 'big')}${scrapBtn(car)}</div>`
+        : `<button id="dyno-rev" class="hold puck">Rev</button>${spec.nosHp ? '<button id="dyno-nos" class="hold puck nos">NOS</button>' : ''}<button id="dyno-gas" class="pedal gas" aria-label="Gas">${CONTROLS.PEDAL.gas}</button>`;
+      return `<canvas id="dyno-scene"></canvas>
+        <div class="dwall">${meter('d-temp', 'Engine heat')}${meter('d-stress', 'Engine stress')}<div class="rec"><small>Record</small><b id="d-record">${best ? best.hp + ' hp' : 'none yet'}</b></div></div>
+        <div class="tv">
+          <div class="tvhead">
+            <span class="tv-hp"><b id="d-hp">0</b><em>HP</em></span><span class="tv-tq"><b id="d-tq">0</b><em>NM</em></span>
+            <span class="live"><span><b id="d-rpm">0</b> rpm</span><span><b id="d-boost">0.00</b> bar</span><span><b id="d-whp">0</b> wheel hp</span></span>
           </div>
-          ${car.blown ? repairBtn(car, 'big') + scrapBtn(car) : `<div class="throttle">${spec.nosHp ? '<button id="dyno-nos" class="hold nos">NOS</button>' : ''}<button id="dyno-gas" class="hold gas">Hold gas</button></div>`}
-        </aside>`;
+          <canvas id="dyno-graph"></canvas>
+          <div class="tvfoot"><small id="d-peak"></small><div class="cmp">${compare}<button data-act="dynopin" id="d-pin" disabled>Set before</button></div></div>
+        </div>
+        ${controls}`;
     },
 
     paint() {
@@ -722,28 +756,24 @@
         const id = view.rimEdit.wheel, name = id < 0 ? 'Factory wheel' : LOOKS.wheel.items.find((it) => it.v === id).name;
         return RIMEDIT.html(view.rimEdit, { name, wallet: wallet() });
       }
-      const tab = STYLE_TABS.find((t) => t[0] === view.styleTab) || STYLE_TABS[0];
+      // Only a car with cut-out parts has the Parts tab.
+      const tabs = STYLE_TABS.filter((t) => t[0] !== 'parts' || G.BODY.supports(car.build.carId));
+      const tab = tabs.find((t) => t[0] === view.styleTab) || tabs[0];
       const shown = trialBuild(car);
       const slot = tab[2].includes(view.look[tab[0]]) ? view.look[tab[0]] : tab[2][0];
       const paintRim = tab[0] === 'wheels' ? '<button class="paintrim" data-act="rimedit">Paint rim</button>' : '';
       const slots = tab[2].length > 1 ? `<div class="chips-row">${tab[2].map((key) => `<button class="${key === slot ? 'on' : ''}" data-act="lookslot" data-id="${key}">${LOOKS[key].label}</button>`).join('')}${paintRim}</div>` : '';
-      const groups = tab[0] === 'kits' ? kitCards(car, shown) : lookTiles(car, shown, slot);
+      const groups = tab[0] === 'parts'
+        ? PARTSMENU.markup({ car, shown, chosen: view.part, kits: kitOrder(car.build.carId), pages, money })
+        : `${slots}<div class="options">${tab[0] === 'kits' ? kitCards(car, shown) : lookTiles(car, shown, slot)}</div>`;
       let buy = '';
       if (view.trial) {
-        let name, price;
-        if (view.trial.kit === undefined) {
-          const look = LOOKS[view.trial.key], it = look.items[view.trial.i];
-          name = it.name || look.label;
-          price = CAREER.lookPrice(it.price, car.build.carId);
-        } else {
-          name = KIT_CARDS[view.trial.kit].name + ' kit';
-          price = kitCost(car, KIT_CARDS[view.trial.kit]);
-        }
+        const [name, price] = trialOffer(car);
         buy = `<div class="buybar"><span>${name} <b>${money(price)}</b></span>${btn('buylook', 'Buy', 'primary')}${btn('untry', '✕')}</div>`;
       }
-      return `<canvas class="studio style" data-studio="style"></canvas>${buy}
-        ${seg('styletab', STYLE_TABS.map(([id, n]) => [id, n]), view.styleTab)}
-        ${slots}<div class="options">${groups}</div>`;
+      return `<canvas class="studio style ${tab[0]}" data-studio="style"></canvas>${buy}
+        ${seg('styletab', tabs.map(([id, n]) => [id, n]), tab[0])}
+        ${groups}`;
     },
 
     race() {
@@ -753,7 +783,7 @@
       const road = view.kind === 'highway' || view.kind === 'cruise';
       const locations = SCENE.LIST.filter((l) => !road || l.id !== 'strip')
         .map((l) => `<button class="loc ${sceneFor(view.kind) === l.id ? 'on' : ''}" data-act="loc" data-id="${l.id}"><canvas data-loc="${l.id}"></canvas><span>${l.name}</span></button>`).join('');
-      return RACEMENU.markup({ save, view, car, locations, pages, unlocked, canBet: canBet(), repair: repairBtn(car, 'big') + scrapBtn(car) });
+      return RACEMENU.markup({ save, view, car, locations, pages, unlocked, canBet: canBet() && save.cars.length < DATA.MAX_CARS, repair: repairBtn(car, 'big') + scrapBtn(car) });
     },
 
     result() {
@@ -763,9 +793,6 @@
 
   // ---------- canvas art ----------
   const dpr = () => Math.min(3, (window.devicePixelRatio || 1) * UI.scale);
-
-  // What Dee says when you tap the counter.
-  const CHAT = ['Turbos are on the pegboard.', 'Tires win races. Trust me.', 'Boost without fuel blows engines.', 'Keep it cool or it melts.', 'Nicer car, bigger bill.', 'Engine swaps are in the crate.'];
 
   // The middle of an element and its width, in the stage's own pixels.
   function place(el) {
@@ -782,8 +809,16 @@
     else stopTill = SHOPSCENE.play(room, current().build, () => {
       const since = performance.now() - (view.cheer || -1e9), spoke = performance.now() - (view.spoke || -1e9);
       const happy = since < 2600;
-      return { pose: happy ? 'thumbs' : spoke < 1400 ? 'point' : 'counter', talking: spoke < 1100, happy };
+      return { talking: spoke < 1100, happy };
     });
+    // Her portrait beside the parts guide.
+    const face = root.querySelector('canvas[data-mia]'), portrait = G.ART.get('mia');
+    if (face && portrait) {
+      const { c, w, h } = sized(face);
+      const tall = Math.min(h, (w * portrait.height) / portrait.width), wide = (tall * portrait.width) / portrait.height;
+      c.imageSmoothingQuality = 'high';
+      c.drawImage(portrait, (w - wide) / 2, h - tall, wide, tall);
+    }
     const art = root.querySelector('.buycard .mini-head canvas');
     if (art && view.fly) {
       const to = place(art), from = view.fly;
@@ -799,6 +834,47 @@
     const c = cv.getContext('2d');
     c.setTransform(k, 0, 0, k, 0, 0);
     return { c, w, h, k };
+  }
+
+  // The dealership picture, measured in its own pixels: where tyres rest on the turntable, and its front edge.
+  const SHOWROOM = { w: 1672, h: 941, wheels: 594, edge: 650 };
+
+  // Fills the screen with the dealership and stands the car on the turntable.
+  function showroom(cv, build) {
+    const { c, w, h, k } = sized(cv);
+    const img = G.ART.get('dealer');
+    if (!w || !h || !img) return;
+    const z = Math.max(w / SHOWROOM.w, h / SHOWROOM.h);
+    // Cut off the ceiling before the floor, so the whole turntable stays above the row of cars.
+    const left = (w - SHOWROOM.w * z) / 2, top = Math.max(h - SHOWROOM.h * z, Math.min(0, h - 94 - SHOWROOM.edge * z));
+    c.imageSmoothingQuality = 'high';
+    c.drawImage(img, left, top, SHOWROOM.w * z, SHOWROOM.h * z);
+
+    const geo = G.GEO[build.carId];
+    const s = Math.min((SHOWROOM.w * z * 0.48) / geo.L, 1.15);
+    const ground = top + SHOWROOM.wheels * z;
+    const place = { x: w / 2 - (geo.L * s) / 2, ground, s, spin: 0.3 };
+    const off = canvas(cv.width, cv.height);
+    const oc = off.getContext('2d');
+    oc.setTransform(k, 0, 0, k, 0, 0);
+    RENDER.drawCar(oc, build, Object.assign({ shadow: false }, place));
+    // A contact shadow, then a faint reflection in the polished deck.
+    c.save();
+    c.translate(w / 2, ground);
+    c.scale(1, 0.085);
+    c.fillStyle = radial(c, 0, 0, geo.L * s * 0.2, geo.L * s * 0.56, [[0, 'rgba(0,0,0,.6)'], [1, 'rgba(0,0,0,0)']]);
+    c.fillRect(-geo.L * s, -geo.L * s, geo.L * s * 2, geo.L * s * 2);
+    c.restore();
+    c.save();
+    c.beginPath();
+    c.rect(0, ground, w, 34 * z);
+    c.clip();
+    c.globalAlpha = 0.16;
+    c.translate(0, ground * 2);
+    c.scale(1, -1);
+    c.drawImage(off, 0, 0, w, h);
+    c.restore();
+    c.drawImage(off, 0, 0, w, h);
   }
 
   // A lit showroom with a polished floor.
@@ -857,60 +933,10 @@
     RENDER.drawCar(c, build, place);
   }
 
-  const locArt = new Map();
-  function locationArt(id) {
-    if (!locArt.has(id)) {
-      const k = 0.3;
-      const out = canvas(844 * k, 390 * k);
-      const c = out.getContext('2d');
-      c.setTransform(k, 0, 0, k, 0, 0);
-      SCENE.create(id, 844, k).draw(c, 0, [270]);
-      locArt.set(id, out);
-    }
-    return locArt.get(id);
-  }
-
-  function drawDyno() {
-    const cv = $('dyno');
-    if (!cv) return;
-    const spec = PHYS.makeSpec(current().build);
-    const { c, w: W, h: H } = sized(cv);
-    const max = Math.max(spec.hp, spec.tq) * 1.18, rmax = spec.revLimit;
-    const px = (r) => 34 + ((r - 1500) / (rmax - 1500)) * (W - 44), py = (v) => H - 18 - (v / max) * (H - 32);
-    c.fillStyle = linear(c, 0, 0, 0, H, [[0, '#121626'], [1, '#090b12']]);
-    c.fillRect(0, 0, W, H);
-    c.strokeStyle = 'rgba(255,255,255,.08)';
-    c.fillStyle = '#7b849e';
-    c.font = '600 9px "Saira Condensed", sans-serif';
-    c.lineWidth = 1;
-    for (let i = 0; i <= 4; i++) {
-      const v = (max * i) / 4;
-      c.beginPath(); c.moveTo(34, py(v)); c.lineTo(W - 10, py(v)); c.stroke();
-      c.fillText(String(Math.round(v)), 8, py(v) + 3);
-    }
-    for (let r = 2000; r <= rmax; r += 1000) c.fillText(r / 1000 + 'k', px(r) - 5, H - 6);
-    const hpAt = (r) => (spec.torque(r) * r) / PHYS.NM_HP;
-    const trace = (fn) => {
-      c.beginPath();
-      for (let r = 1500; r <= rmax; r += 100) c[r === 1500 ? 'moveTo' : 'lineTo'](px(r), py(fn(r)));
-    };
-    for (const [fn, color, fill] of [[spec.torque, '#ffb020', 'rgba(255,176,32,.14)'], [hpAt, '#ff2e45', 'rgba(255,46,69,.2)']]) {
-      trace(fn);
-      c.lineTo(px(1500 + Math.floor((rmax - 1500) / 100) * 100), py(0));
-      c.lineTo(px(1500), py(0));
-      c.fillStyle = linear(c, 0, 0, 0, H, [[0, fill], [1, 'rgba(0,0,0,0)']]);
-      c.fill();
-      trace(fn);
-      c.strokeStyle = color; c.lineWidth = 2.2; c.stroke();
-    }
-    for (const [r, v, color] of [[spec.tqRpm, spec.tq, '#ffb020'], [spec.hpRpm, spec.hp, '#ff2e45']]) {
-      c.beginPath(); c.arc(px(r), py(v), 3.2, 0, Math.PI * 2); c.fillStyle = color; c.fill();
-      c.strokeStyle = '#fff'; c.lineWidth = 1; c.stroke();
-    }
-    c.font = '800 13px "Saira Condensed", sans-serif';
-    c.fillStyle = '#ff2e45'; c.fillText(`${spec.hp} HP @ ${spec.hpRpm}`, 42, 14);
-    c.fillStyle = '#ffb020'; c.fillText(`${spec.tq} NM @ ${spec.tqRpm}`, 150, 14);
-  }
+  // What each location's thumbnail shows: its picture, how far along it to look, and which rows.
+  const THUMB = {
+    strip: ['strip-start', 0.34, 30, 580], alpine: ['alpine-far', 0.54], sunset: ['sunset-far', 0.69], city: ['city-far', 0.72],
+  };
 
   // The engine room keeps its engine running across redraws, until the screen is left.
   let room = null, benchUi = null;
@@ -924,7 +950,7 @@
     const key = car.uid + JSON.stringify([car.build.engineId, car.build.parts, car.build.tune, car.blown]);
     if (!room || room.key !== key) room = { key, sim: new PHYS.Bench(PHYS.makeSpec(car.build)) };
     benchUi = BENCH.open($('screen'), {
-      car, spec: room.sim.spec, bay, room, units: save.units,
+      car, spec: room.sim.spec, bay, room,
       onBlow() {
         car.blown = true;
         persist();
@@ -953,32 +979,60 @@
     dynoRig = null;
   }
 
+  // What the curves on the dyno are measured against: the pull saved as "before", or this car untouched.
+  function compareRun(car) {
+    if (view.compare === 'stock') {
+      const stock = Object.assign(PHYS.newBuild(car.build.carId), { engineId: car.build.engineId });
+      return Object.assign(DYNO.pullOf(stock), { name: 'STOCK' });
+    }
+    const saved = car.dynoBefore[car.build.engineId];
+    return saved ? Object.assign({}, saved, { name: 'BEFORE' }) : null;
+  }
+
+  function saveBefore(car, run) {
+    car.dynoBefore[car.build.engineId] = { hp: run.hp, tq: run.tq, points: run.points };
+    persist();
+    if (dynoRig) dynoRig.api.compareWith(compareRun(car));
+  }
+
   function openDyno(car) {
     const key = car.uid + ':' + car.build.engineId;
     const el = {};
-    for (const id of ['d-hp', 'd-tq', 'd-rpm', 'd-boost', 'd-whp', 'd-revs', 'd-peak', 'd-heat', 'd-stress', 'd-temp']) el[id] = $(id);
+    for (const id of ['d-hp', 'd-tq', 'd-rpm', 'd-boost', 'd-whp', 'd-peak', 'd-temp', 'd-temp-bar', 'd-temp-box', 'd-stress', 'd-stress-bar', 'd-stress-box', 'd-pin']) el[id] = $(id);
+    // The DOM is only touched when a figure changes.
+    const show = (id, text) => { if (el[id].textContent !== text) el[id].textContent = text; };
+    const meter = (id, share, text, hot) => {
+      show(id, text);
+      el[id + '-bar'].style.width = Math.round(PHYS.clamp(share, 0, 1) * 100) + '%';
+      el[id + '-box'].classList.toggle('bad', hot);
+    };
+    const whole = (rpm) => (Math.round(rpm / 100) * 100).toLocaleString('en-US');
     const api = DYNO.create($('dyno-scene'), $('dyno-graph'), {
-      build: car.build, previous: dynoRuns.get(key), blown: car.blown,
-      onData(run) {
-        el['d-hp'].textContent = Math.round(run.hp);
-        el['d-tq'].textContent = Math.round(run.tq);
-        el['d-rpm'].textContent = Math.round(run.rpm / 10) * 10;
-        el['d-boost'].textContent = run.boost.toFixed(2);
-        el['d-temp'].textContent = Math.round(run.temp) + '°';
-        el['d-temp'].className = run.temp > PHYS.HOT ? 'bad' : '';
-        el['d-whp'].textContent = Math.round(run.hp * 0.86);
-        el['d-revs'].style.width = Math.min(100, (run.rpm / api.spec.revLimit) * 100) + '%';
-        if (run.peakHp) el['d-peak'].textContent = `${Math.round(run.peakHp)} hp @ ${Math.round(run.peakHpRpm / 100) * 100} · ${Math.round(run.peakTq)} Nm @ ${Math.round(run.peakTqRpm / 100) * 100}`;
-        el['d-heat'].hidden = run.stress < 0.05;
-        el['d-stress'].style.width = Math.min(100, (run.stress / 1.5) * 100) + '%';
+      build: car.build, previous: dynoRuns.get(key), blown: car.blown, reference: compareRun(car),
+      onData(run, manifold, full) {
+        // Live figures while it pulls, the peaks once it is over.
+        const hp = run.pulling ? run.hp : run.peakHp, tq = run.pulling ? run.tq : run.peakTq;
+        show('d-hp', String(Math.round(hp)));
+        show('d-tq', String(Math.round(tq)));
+        show('d-whp', String(Math.round(hp * 0.86)));
+        show('d-rpm', (Math.round(run.rpm / 10) * 10).toLocaleString('en-US'));
+        show('d-boost', manifold.toFixed(2));
+        show('d-peak', run.peakHp ? `Peak ${Math.round(run.peakHp)} hp @ ${whole(run.peakHpRpm)} · ${Math.round(run.peakTq)} Nm @ ${whole(run.peakTqRpm)}` : '');
+        const stress = car.blown ? 1 : Math.min(1, run.stress / 1.5);
+        meter('d-temp', (run.temp - 60) / (PHYS.COOKING + 10 - 60), Math.round(run.temp) + '°C', run.temp > PHYS.HOT);
+        meter('d-stress', stress, Math.round(stress * 100) + '%', stress > 0.3);
+        el['d-pin'].disabled = !(run.done && full && run.points.length > 20);
       },
-      onDone(result) {
+      onDone(result, full) {
+        if (!full) { toast('Part-throttle pull. Floor it to set a figure.'); return; }
+        // The first pull of an engine is the one later tunes are compared with.
+        if (!car.dynoBefore[car.build.engineId]) saveBefore(car, result);
         // Beating the car's own record pays.
         const best = record(car);
         if (best && result.hp <= best.hp) return;
         const reward = best ? Math.round((result.hp - best.hp) * 15) : result.hp * 2;
         car.dyno[car.build.engineId] = { hp: result.hp, tq: result.tq };
-        $('d-record').textContent = `${result.hp} hp · ${result.tq} Nm`;
+        $('d-record').textContent = `${result.hp} hp`;
         const got = CAREER.gainXp(save, 10);
         if (!save.unlimited) save.cash += reward + got.cash;
         AUDIO.sfx.cash();
@@ -994,7 +1048,7 @@
         setTimeout(() => { if (view.screen === 'dyno' && current() === car) render(); }, 2600);
       },
     });
-    dynoRig = { key, api };
+    dynoRig = { key, api, car };
   }
 
   // Hold-to-rev on the engine bay screens.
@@ -1010,7 +1064,7 @@
     c.setTransform(k, 0, 0, k, 0, 0);
     c.fillStyle = linear(c, 0, 0, 0, H, [[0, '#0d101b'], [0.82, '#171c2b'], [0.83, '#252b3d'], [1, '#0d0f17']]);
     c.fillRect(0, 0, W, H);
-    const [first] = G.KITS.openings(geo, RENDER.shape(geo), build.tips || 0, (build.parts || {}).exhaust);
+    const [first] = G.EXHAUST.openings(geo, RENDER.shape(geo), (build.parts || {}).exhaust);
     const s = (H - 8) / 128, ground = H - 6, pose = { x: W * 0.54 - first.x * s, ground, s, spin: 0 };
     RENDER.drawCar(c, build, pose);
     const size = spec.pop.size;
@@ -1085,16 +1139,19 @@
     const car = current();
     shots = [];
     const gc = $('garage-cv');
-    if (gc) GARAGE.draw(gc, car.build, { dpr: dpr() });
+    if (gc) GARAGE.show(gc, { dpr: dpr(), cars: save.cars, selected: car });
     const ec = $('engine-cv');
     // The engine room attaches the view itself.
     if (!ec) bay.detach();
     else if (view.screen !== 'bench') { bay.set(car.build, car.blown); bay.attach(ec); }
     if ($('dyno-scene')) openDyno(car);
+    // The gas pedal answers to how far down it the finger is.
+    if ($('dyno-gas')) CONTROLS.throttle($('dyno-gas'), (v) => { AUDIO.unlock(); if (dynoRig) dynoRig.api.press(v); });
     root.querySelectorAll('canvas[data-studio]').forEach((cv) => {
       const kind = cv.dataset.studio;
-      if (kind === 'dealer') studio(cv, PHYS.newBuild(view.dealer), { cx: 0.5, wide: 0.86, lift: 28, top: 58 });
-      else if (kind === 'style') studio(cv, trialBuild(current()), { cx: 0.5, wide: 0.62, lift: 30, top: 14 });
+      if (kind === 'dealer') showroom(cv, PHYS.newBuild(view.dealer));
+      // The Parts tab keeps its materials down the left, so the car stands a little right of the middle.
+      else if (kind === 'style') studio(cv, trialBuild(current()), cv.classList.contains('parts') ? { cx: 0.56, wide: 0.66, lift: 24, top: 8 } : { cx: 0.5, wide: 0.62, lift: 30, top: 14 });
       else studio(cv, view.result.pinkBuild || current().build, { cx: 0.29, wide: 0.5, lift: 74, top: 110 });
     });
     root.querySelectorAll('canvas[data-car]').forEach((cv) => RENDER.preview(cv, buildFor(cv.dataset.car), { zoom: UI.scale }));
@@ -1108,12 +1165,17 @@
       const car = current().build, style = +cv.dataset.wheel;
       RENDER.wheelIcon(c, w / 2, h / 2, Math.min(w, h) / 2 - 1, Object.assign({}, car, { wheel: style }));
     });
-    root.querySelectorAll('canvas[data-part]').forEach((cv) => {
-      const [key, v] = cv.dataset.part.split(':');
-      later(() => shot(cv, wear(Object.assign({}, car.build), { [key]: +v }), key));
-    });
-    root.querySelectorAll('canvas[data-kit]').forEach((cv) => later(() => shot(cv, wear(Object.assign({}, car.build), fullKit(KIT_CARDS[+cv.dataset.kit])), null)));
-    root.querySelectorAll('canvas[data-photokit]').forEach((cv) => later(() => shot(cv, wear(Object.assign({}, car.build), { photoKit: +cv.dataset.photokit }), null)));
+    root.querySelectorAll('canvas[data-kit]').forEach((cv) => later(() => {
+      const build = Object.assign({}, car.build);
+      PARTSMENU.setKit(build, +cv.dataset.kit);
+      shot(cv, build, null);
+    }));
+    root.querySelectorAll('canvas[data-bodypart]').forEach((cv) => later(() => {
+      const [slot, k] = cv.dataset.bodypart.split(':');
+      const build = Object.assign({}, car.build);
+      PARTSMENU.apply(build, { slot, k: +k });
+      shot(cv, build, G.PHOTO.frame(G.GEO[build.carId], slot, +k));
+    }));
     root.querySelectorAll('canvas[data-engine]').forEach((cv) => {
       const { c, w, h } = sized(cv);
       ENGINEVIEW.still(c, 0, 0, w, h, Object.assign(PHYS.newBuild(car.build.carId), { engineId: cv.dataset.engine }), true);
@@ -1122,10 +1184,14 @@
     if ($('crate-cv') && view.crate) showCrate($('crate-cv'));
     root.querySelectorAll('canvas[data-loc]').forEach((cv) => {
       const { c, w, h } = sized(cv);
-      const art = locationArt(cv.dataset.loc);
-      c.drawImage(art, 0, art.height * 0.04, art.width, art.height * 0.86, 0, 0, w, h);
+      const [name, along, top = 0, bottom] = THUMB[cv.dataset.loc], img = G.ART.get(name);
+      if (!img) return;
+      const tall = (bottom || img.height) - top;
+      const across = Math.min(img.width, (tall * w) / h);
+      const from = Math.max(0, Math.min(img.width - across, img.width * along - across / 2));
+      c.imageSmoothingQuality = 'high';
+      c.drawImage(img, from, top, across, tall, 0, 0, w, h);
     });
-    drawDyno();
     if ($('popcar') && !revver.raf) drawPopCar(0, PHYS.makeSpec(car.build), 'classic');
   }
 
@@ -1172,9 +1238,11 @@
     const crateBtn = `<button class="helpbtn" data-act="help" aria-label="Ask Manny">?</button><button class="cratebtn ${waiting ? 'ready' : ''}" data-act="nav" data-id="crates" aria-label="Crates">${ICON.crate}<b>${waiting}</b></button>`;
     const rail = result || painting ? '' : `<nav class="rail"><div class="logo">R<i></i></div>${NAV.map(([id, n]) => `<button class="${view.screen === id ? 'on' : ''}" data-act="nav" data-id="${id}">${ICON[id]}<span>${n}</span></button>`).join('')}</nav>`;
     // The engine room uses the whole height.
-    let top = result || painting || view.screen === 'bench' ? '' : `<header class="top"><h1>${view.screen === 'crates' ? 'Crates' : NAV.find((n) => n[0] === view.screen)[1]}</h1>
+    let top = result || painting || view.screen === 'bench' || view.screen === 'dyno' ? '' : `<header class="top"><h1>${view.screen === 'crates' ? 'Crates' : NAV.find((n) => n[0] === view.screen)[1]}</h1>
       <div class="xp"><span>LVL ${level}</span><i><b style="width:${pct((save.xp - CAREER.xpAt(level)) / (CAREER.xpAt(level + 1) - CAREER.xpAt(level)))}%"></b></i></div>
       ${crateBtn}<div class="cash">${wallet()}</div></header>`;
+    // The showroom picture says where you are, so only the money and Manny sit on top of it.
+    if (view.screen === 'dealer') top = `<header class="top"><button class="helpbtn" data-act="help" aria-label="Ask Manny">?</button><div class="cash">${wallet()}</div></header>`;
     if (view.screen === 'build' && current()) {
       const spec = PHYS.makeSpec(current().build);
       top = `<header class="top build"><h1>Workshop<small>${spec.eng.name}</small></h1><span class="tag good">${spec.hp} HP now</span><span class="tag">Safe ${spec.safeRedline.toLocaleString('en-US')} rpm</span>
@@ -1251,10 +1319,7 @@
         const c = g.getContext('2d');
         c.setTransform(k, 0, 0, k, 0, 0);
         c.clearRect(0, 0, 200, 200);
-        GAUGES.draw(c, 100, 100, {
-          rpm, max: Math.ceil((top + 500) / 1000) * 1000, red: top - 300, speed: 0, unit: save.units === 'mph' ? 'MPH' : 'KM/H', gear: 'N',
-          boost: forced === 'na' ? null : boost / Math.max(0.1, peak), bar: boost, nos: null, lights: Math.max(0, (rpm - top + 2200) / 1900), flash: false, damage: null, time: t,
-        });
+        GAUGES.tach(c, 100, 100, 196, { style: save.dash, rpm, max: Math.ceil((top + 500) / 1000) * 1000, red: Math.round((top - 300) / 100) * 100, gear: 'N' });
       }
       if (t < 6) revTimer = requestAnimationFrame(tick);
       else stopRev();
@@ -1312,7 +1377,7 @@
       cash = cup.cash;
     } else if (cfg.mode === 'cruise') {
       // Busted: the run's takings are seized. Lost street races can leave a run in the red.
-      cash = r.reason === 'busted' ? 0 : Math.round(r.distance * 0.45 + r.bonus);
+      cash = r.reason === 'busted' ? 0 : Math.round(r.bonus);
       save.cruiseBest = Math.max(save.cruiseBest, r.distance);
     } else if (r.win) {
       cash = cfg.prize;
@@ -1340,12 +1405,20 @@
     if (walked && cup) toast('You are out of the cup');
   }
 
+  // Mia introduces herself the first time you walk into her shop, unless Manny has the floor.
+  function greet() {
+    if (save.mia || TUTOR.active || !current()) return;
+    view.shop.guide = 0;
+    save.mia = true;
+    persist();
+  }
+
   // ---------- actions ----------
   const actions = {
     noop() {},
     help: () => { TUTOR.ask(); },
     tutorial: () => { view.settings = false; view.screen = 'garage'; TUTOR.start(); },
-    nav: (id) => { stopRev(); if (id !== 'bench') room = null; view.screen = id; view.bet = null; view.trial = null; view.cars = false; view.settings = false; view.credits = false; view.peek = false; view.menu = null; view.crate = null; view.cls = null; view.rimEdit = null; if (id === 'shop') { view.shop = { cat: 'floor', dept: null, part: null, level: null }; view.spoke = performance.now(); } },
+    nav: (id) => { stopRev(); if (id !== 'bench') room = null; view.screen = id; view.bet = null; view.trial = null; view.cars = false; view.settings = false; view.credits = false; view.peek = false; view.menu = null; view.crate = null; view.cls = null; view.rimEdit = null; if (id === 'shop') { view.shop = { cat: 'floor', dept: null, part: null, level: null }; view.spoke = performance.now(); greet(); } },
     tab: (id) => { view.tab = id; view.peek = false; },
     // The workshop's mini menu.
     menu: (id, n) => { view.menu = { id, n }; AUDIO.sfx.click(); },
@@ -1378,11 +1451,11 @@
       AUDIO.sfx.click();
     },
     shopclose: () => { view.shop.part = null; view.shop.level = null; },
-    chat: () => {
-      view.chat = ((view.chat || 0) + 1) % CHAT.length;
-      view.shop.say = CHAT[view.chat]; view.spoke = performance.now();
-      AUDIO.sfx.click();
-    },
+    // Mia's parts guide.
+    mia: () => { view.shop.guide = 0; view.spoke = performance.now(); AUDIO.sfx.click(); },
+    miapage: (page) => { view.shop.guide = +page; view.spoke = performance.now(); AUDIO.sfx.click(); },
+    miaclose: () => { view.shop.guide = null; },
+    miapart: (id) => { view.shop.guide = null; actions.shopsel(id); },
     shoplevel: (id, n) => { view.shop.level = +n; AUDIO.sfx.click(); },
     buy: (id, n) => {
       const car = current(), i = +n, p = DATA.partFor(DATA.PART[id], car.build.engineId);
@@ -1449,7 +1522,7 @@
       const car = current(), cup = save.cup;
       if (!cup || car.uid !== cup.uid || car.blown || classOfBuild(car.build) !== cup.cls) return;
       view.cls = cup.cls;
-      launch({ mode: 'drag', meters: 402, rival: CAREER.cupDriver(CAREER.cupFoe(cup)), prize: 0, cup: { cls: cup.cls, round: CAREER.cupRound(cup) } });
+      launch({ mode: 'drag', meters: 402, rival: DATA.RIVAL[CAREER.cupFoe(cup)], prize: 0, cup: { cls: cup.cls, round: cup.round } });
     },
     cupquit: () => {
       if (view.confirm !== 'cupquit') { view.confirm = 'cupquit'; return; }
@@ -1483,6 +1556,8 @@
     poptune: () => { view.screen = 'tune'; view.tuneTab = 'pops'; AUDIO.sfx.click(); },
     bet: (id) => {
       if (current().blown) return;
+      // The winnings need somewhere to park.
+      if (garageFull()) return;
       if (!canBet()) { toast('Own a second car or keep ' + money(cheapest) + ' spare first'); return; }
       view.bet = id;
       AUDIO.sfx.click();
@@ -1490,20 +1565,29 @@
     unbet: () => { view.bet = null; },
     pinks: (id) => {
       const rival = DATA.RIVAL[id];
-      if (!canBet() || save.pinks.includes(id) || !unlocked(DATA.RIVALS.indexOf(rival))) return;
+      if (garageFull() || !canBet() || save.pinks.includes(id) || !unlocked(DATA.RIVALS.indexOf(rival))) return;
       launch({ mode: 'drag', meters: view.meters, rival, prize: 0, pinks: true });
     },
     meters: (_, n) => { view.meters = +n; },
     loc: (id) => { save.scene = id; AUDIO.sfx.click(); persist(); },
     traffic: (id) => { save.traffic = id; AUDIO.sfx.click(); persist(); },
     view: (id) => { stopRev(); view.dealer = id; AUDIO.sfx.click(); },
-    pick: (id) => { stopRev(); view.cars = false; save.current = id; persist(); },
+    pick: (id) => {
+      stopRev();
+      view.cars = false;
+      const car = save.cars.find((c) => c.uid === id), was = current();
+      // A car fetched from storage takes the space of the one you were in.
+      if (car && was && car.spot === undefined && was.spot !== undefined) { car.spot = was.spot; delete was.spot; }
+      save.current = id;
+      persist();
+    },
     cars: () => { view.cars = true; AUDIO.sfx.click(); },
     closecars: () => { view.cars = false; },
     settings: () => { stopRev(); view.settings = true; },
     closesettings: () => { view.settings = false; view.credits = false; },
     credits: () => { view.credits = true; },
     units: (id) => { save.units = id; persist(); },
+    dash: (id) => { save.dash = id; persist(); },
     code: () => {
       if ($('code-in').value.trim().toLowerCase() !== CODE) { toast('Wrong code'); AUDIO.sfx.foul(); return; }
       save.unlimited = true;
@@ -1516,9 +1600,9 @@
     rev: () => revEngine(PHYS.makeSpec(current().build)),
     hear: (id) => revEngine(engineSpec(id)),
     buycar: (id) => {
-      if (!pay(DATA.CAR[id].price)) return;
+      if (garageFull() || !pay(DATA.CAR[id].price)) return;
       const uid = 'c' + Date.now().toString(36);
-      save.cars.push({ uid, build: PHYS.newBuild(id), owned: {}, engines: [], engineParts: {}, looks: [], blown: false, dyno: {} });
+      save.cars.push({ uid, build: PHYS.newBuild(id), owned: {}, engines: [], engineParts: {}, looks: [], blown: false, dyno: {}, dynoBefore: {} });
       save.current = uid;
       view.screen = 'garage';
       persist();
@@ -1541,7 +1625,7 @@
     },
     reset: () => {
       if (view.confirm !== 'reset') { view.confirm = 'reset'; return; }
-      save = Object.assign(fresh(), { units: save.units, volume: save.volume });
+      save = Object.assign(fresh(), { units: save.units, dash: save.dash, volume: save.volume });
       view.cls = null; view.crate = null; view.menu = null;
       view.confirm = null;
       view.settings = false;
@@ -1564,36 +1648,56 @@
     },
     tunereset: () => { current().build.tune = {}; persist(); },
     tunetab: (id) => { view.tuneTab = id; AUDIO.sfx.click(); },
+    // The dyno's own buttons change the graph in place: redrawing the screen would take the car off the rollers.
+    dynocmp: (id) => {
+      view.compare = id;
+      for (const b of document.querySelectorAll('[data-act=dynocmp]')) b.classList.toggle('on', b.dataset.id === id);
+      if (dynoRig) dynoRig.api.compareWith(compareRun(dynoRig.car));
+      AUDIO.sfx.click();
+    },
+    dynopin: () => {
+      if (!dynoRig) return;
+      view.compare = 'before';
+      for (const b of document.querySelectorAll('[data-act=dynocmp]')) b.classList.toggle('on', b.dataset.id === 'before');
+      saveBefore(dynoRig.car, dynoRig.api.last());
+      AUDIO.sfx.click();
+      toast('This pull is your "before" now. Tune it and pull again.');
+    },
     swappage: (id, n) => { view.swapPage += +n; AUDIO.sfx.click(); },
     look: (key, n) => {
       const car = current(), it = LOOKS[key].items[+n];
       AUDIO.sfx.click();
       if (ownsLook(car, key, it)) {
         view.trial = null;
-        refit(car, { [key]: it.v });
+        car.build[key] = it.v;
         persist();
       } else view.trial = { key, i: +n };
     },
     kit: (id) => {
-      const car = current(), kit = KIT_CARDS[+id];
+      const car = current(), k = +id;
       AUDIO.sfx.click();
-      if (kitCost(car, kit)) { view.trial = { kit: +id }; return; }
+      if (PARTSMENU.kitCost(car, k)) { view.trial = { kit: k }; return; }
       view.trial = null;
-      refit(car, fullKit(kit));
+      PARTSMENU.setKit(car.build, k);
       persist();
     },
+    partslot: (id) => { view.part = id; view.trial = null; AUDIO.sfx.click(); },
+    part: (id, n) => tryBody({ slot: view.part === 'all' ? 'front' : view.part, k: +n }),
+    material: (id, n) => tryBody({ slot: view.part, m: +n }),
     buylook: () => {
-      const car = current(), trial = view.trial;
-      if (trial.kit === undefined) {
-        const it = LOOKS[trial.key].items[trial.i];
-        if (!pay(CAREER.lookPrice(it.price, car.build.carId))) return;
-        car.looks.push(trial.key + ':' + it.v);
-        refit(car, { [trial.key]: it.v });
+      const car = current(), t = view.trial;
+      if (!pay(trialOffer(car)[1])) return;
+      if (t.want) {
+        const lines = PARTSMENU.bill(car, t.want);
+        PARTSMENU.apply(car.build, t.want);
+        car.looks.push(...lines.map(([key]) => key));
+      } else if (t.kit !== undefined) {
+        car.looks.push('photoKit:' + t.kit);
+        PARTSMENU.setKit(car.build, t.kit);
       } else {
-        const kit = KIT_CARDS[trial.kit];
-        if (!pay(kitCost(car, kit))) return;
-        for (const [key, v] of Object.entries(kit.look)) if (!ownsLook(car, key, lookItem(key, v))) car.looks.push(key + ':' + v);
-        refit(car, fullKit(kit));
+        const it = LOOKS[t.key].items[t.i];
+        car.looks.push(t.key + ':' + it.v);
+        car.build[t.key] = it.v;
       }
       view.trial = null;
       persist();
@@ -1604,13 +1708,13 @@
     challenge: (id) => {
       const rival = DATA.RIVAL[id];
       if (!unlocked(DATA.RIVALS.indexOf(rival))) { toast('Beat the rival before this one first'); return; }
-      launch({ mode: view.kind, meters: view.meters, rival, prize: CAREER.purse(rival, save.beaten.includes(id), view.kind, view.meters) });
+      launch({ mode: view.kind, meters: view.meters, rival, prize: CAREER.purse(rival, save.beaten.includes(id), view.kind, view.meters, save.traffic) });
     },
     again: () => {
       const c = view.last;
       view.screen = 'race';
       if (current().blown) return;
-      launch(c.rival ? Object.assign({}, c, { prize: CAREER.purse(c.rival, save.beaten.includes(c.rival.id), c.mode, c.meters) }) : c);
+      launch(c.rival ? Object.assign({}, c, { prize: CAREER.purse(c.rival, save.beaten.includes(c.rival.id), c.mode, c.meters, save.traffic) }) : c);
     },
   };
 
@@ -1722,7 +1826,7 @@
     });
     const drags = DRAGFIT.bind($('screen'), $('stage'), dragging);
     RACE.bindControls();
-    const holds = { 'rev-hold': revPress, 'dyno-gas': (on) => dynoRig && dynoRig.api.press(on), 'dyno-nos': (on) => dynoRig && dynoRig.api.nitrous(on) };
+    const holds = { 'rev-hold': revPress, 'dyno-rev': (on) => dynoRig && dynoRig.api.rev(on), 'dyno-nos': (on) => dynoRig && dynoRig.api.nitrous(on) };
     const held = new Map();
     const release = (e) => {
       const el = held.get(e.pointerId);
@@ -1768,7 +1872,7 @@
       actions[act](el.dataset.id, el.dataset.n);
       clearTimeout(showTimer);
       // Starting a rev or a race must not redraw the screen under it.
-      if (!RACE.active && act !== 'rev' && act !== 'hear') render();
+      if (!RACE.active && act !== 'rev' && act !== 'hear' && act !== 'dynocmp' && act !== 'dynopin') render();
     });
     $('screen').addEventListener('scroll', (e) => {
       const el = e.target.closest && e.target.closest('.pages');
@@ -1779,15 +1883,17 @@
       actions.code();
       render();
     });
-    // Canvas text needs the fonts before the first paint, and the Aventador its picture.
+    // Canvas text needs the fonts before the first paint, and the photographed cars their pictures.
     const fonts = ['600 16px "Saira Condensed"', '700 16px "Saira Condensed"', '800 16px "Saira Condensed"', '500 12px "Saira"', '700 12px "Saira"'];
     const picture = G.PHOTO.load();
     await Promise.race([Promise.all([...fonts.map((f) => document.fonts.load(f)), picture]).catch((e) => console.warn('fonts unavailable', e)), new Promise((res) => setTimeout(res, 2500))]);
     // On a slow phone the picture lands after the first paint: repaint what was drawn without it.
-    const repaint = () => { RENDER.clear(); if (!RACE.active && !drags.busy) render(); };
-    if (!G.PHOTO.ready(G.GEO.aventador)) picture.then(repaint);
+    const repaint = () => { RENDER.clear(); GARAGE.clear(); if (!RACE.active && !drags.busy) render(); };
+    if (!Object.values(G.GEO).filter((geo) => geo.photo).every(G.PHOTO.ready)) picture.then(repaint);
     G.PHOTO.loadKits().then(repaint);
     RIMS.load().then(repaint);
+    // Scenery, station, pump and character.
+    G.ART.load().then(repaint);
     TUTOR.mount($('stage'), {
       state: () => ({ save, view, car: current(), racing: RACE.active, race: RACE.state }),
       // A save nobody has played yet is not written: it would look newer than the one in the cloud.

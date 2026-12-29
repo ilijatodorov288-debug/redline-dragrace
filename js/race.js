@@ -3,15 +3,17 @@
   const { Vehicle, shiftPoint, makeSpec, HOT, COOKING } = G.PHYS;
   const DT = 1 / 120;
   const $ = (id) => document.getElementById(id);
-  const input = { gas: false, brake: false, nos: false, clutch: false };
+  // gas is how far the pedal is down, 0..1; the rest are held or not.
+  const input = { gas: 0, brake: false, nos: false, clutch: false };
   // Lanes are numbered from the far side of the road to the near side. `scale` gives a little depth.
   const VIEW = {
-    drag: { s: 0.56, top: 178, bottom: 306, lanes: [212, 262], scale: [1, 1], dashes: [236] },
-    // The last highway lane, under the yellow line, is the emergency lane.
-    road: { s: 0.36, top: 120, bottom: 290, lanes: [156, 186, 216, 246, 276, 304], scale: [0.92, 0.95, 0.98, 1.01, 1.04, 1.07], dashes: [162, 192, 222, 252] },
+    // Every location brings its own lanes (see scenery.js), and the strip its own car size.
+    drag: { s: 0.56 },
+    road: { s: 0.36 },
   };
-  // The dial sits in the middle, under the road, with a paddle on each side of it.
-  const DIAL = { drag: { y: 326, k: 0.8 }, road: { y: 340, k: 0.68 } };
+  // The cluster sits in the middle, under the road, with a paddle on each side of it. Narrow phones get a
+  // smaller one; the highway a smaller one still, so it stays under the nearest lane.
+  const dashWidth = (W, drag) => Math.round(drag ? Math.max(294, Math.min(330, W * 0.42)) : Math.max(264, Math.min(280, W * 0.36)));
   // These carry the engine behind the seats, so that is where they smoke from.
   const REAR_ENGINE = ['gt3', 'f458', 'aventador', 'chiron'];
   const rand = (a, b) => a + Math.random() * (b - a);
@@ -38,13 +40,13 @@
       });
       for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(ev, () => set(false));
     };
-    const { PEDAL, PADDLE } = G.CONTROLS;
+    const { PEDAL, PADDLE, throttle } = G.CONTROLS;
     $('pedal-gas').innerHTML = PEDAL.gas;
     $('pedal-brake').innerHTML = PEDAL.brake;
     $('pedal-clutch').innerHTML = PEDAL.clutch;
     $('btn-up').innerHTML = PADDLE.up;
     $('btn-down').innerHTML = PADDLE.down;
-    hold('pedal-gas', 'gas');
+    throttle($('pedal-gas'), (value) => { input.gas = value; });
     hold('pedal-brake', 'brake');
     hold('pedal-clutch', 'clutch');
     hold('btn-nos', 'nos');
@@ -61,7 +63,7 @@
     tap('btn-end', () => { if (R && canEnd()) end('stopped'); });
     tap('btn-done', done);
 
-    // Swipe up or down on the road to change lanes.
+    // Swipe up or down on the road to change lanes, or tap a filling station to pull in.
     let from = null;
     const scene = $('scene');
     scene.addEventListener('pointerdown', (e) => { from = { x: e.clientX, y: e.clientY }; });
@@ -70,6 +72,8 @@
       // The stage is turned a quarter when the phone is upright.
       const d = G.UI.rotated ? from.x - e.clientX : e.clientY - from.y;
       if (Math.abs(d) > 24) lane(d > 0 ? 1 : -1);
+      // offsetX and offsetY are along the canvas itself, however the stage is turned and scaled.
+      else if (R && R.road) G.HIGHWAY.tap(R, (e.offsetX / scene.clientWidth) * R.W, (e.offsetY / scene.clientHeight) * 390);
       from = null;
     });
 
@@ -78,7 +82,7 @@
       if (!R) return;
       if (keys[e.key]) {
         if (e.key === 'c' && !input.clutch) R.clutchRpm = R.me.v.rpm;
-        input[keys[e.key]] = true;
+        input[keys[e.key]] = keys[e.key] === 'gas' ? 1 : true;
         e.preventDefault();
       }
       if (e.repeat) return;
@@ -89,8 +93,14 @@
       if (e.key === 'r') callOut();
       if (e.key === 'p') pitStop();
     });
-    addEventListener('keyup', (e) => { if (keys[e.key]) input[keys[e.key]] = false; });
-    addEventListener('blur', () => { input.gas = input.brake = input.nos = input.clutch = false; });
+    addEventListener('keyup', (e) => { if (keys[e.key]) input[keys[e.key]] = keys[e.key] === 'gas' ? 0 : false; });
+    addEventListener('blur', release);
+  }
+
+  function release() {
+    input.gas = 0;
+    input.brake = input.nos = input.clutch = false;
+    $('pedal-gas').classList.remove('down');
   }
 
   function syncBox() {
@@ -102,6 +112,26 @@
       $(id).hidden = manual;
       $(id).classList.toggle('dim', R.box === 'auto');
     }
+    R.pods = pods();
+  }
+
+  // Where the two small dials sit: hard up against the cluster, outside the paddles. Where a gap is too
+  // tight for one (a gear lever on a narrow phone) it goes above the lever instead.
+  function pods() {
+    const { W, dash } = R;
+    const manual = R.box === 'clutch', drag = R.mode === 'drag';
+    const paddle = manual ? 0 : (drag ? 46 : 41) - 5, y = 388 - (dash * G.GAUGES.ratio) / 2;
+    const above = { x: W - 142, y: 256, d: 64 };
+    const size = (gap) => Math.min(84, gap - 4);
+    const beside = (from, to, right) => {
+      const d = size(to - from);
+      return d >= 56 ? { x: right ? from + d / 2 + 2 : to - d / 2 - 2, y, d } : above;
+    };
+    // To the right: up to the gas pedal, or to the lever when there is one.
+    const right = beside(W / 2 + dash / 2 + paddle, W - (manual ? 204 : 82), true);
+    if (drag) return { boost: right, fuel: null };
+    // To the left: from the brake, or from the two pedals of a manual.
+    return { boost: beside(manual ? 152 : 108, W / 2 - dash / 2 - paddle, false), fuel: right };
   }
 
   function nextBox() {
@@ -199,10 +229,14 @@
   // An endless run is over when you say so.
   const canEnd = () => parked() && R.mode === 'cruise' && !R.road.chase;
 
+  // A car only moves across while it is rolling, forwards or back.
+  const STEER_FROM = 10 / 3.6; // m/s
+
   function lane(dir) {
-    if (!R || R.mode === 'drag' || R.phase !== 'run' || (R.road && R.road.pit)) return;
+    if (!R || R.mode === 'drag' || R.phase !== 'run' || (R.road && R.road.pit) || Math.abs(R.me.v.v) < STEER_FROM) return;
     const was = R.me.lane;
-    R.me.lane = Math.max(0, Math.min(R.view.lanes.length - 1, was + dir));
+    // Highway lanes are numbered from the near side up, so "up the screen" counts upward.
+    R.me.lane = Math.max(0, Math.min(R.view.lanes.length - 1, was - dir));
     if (R.me.lane === G.HIGHWAY.LANES && was !== R.me.lane) message('EMERGENCY LANE', 0.9, 'warn');
   }
 
@@ -261,29 +295,35 @@
     const rspec = rivalBuild ? makeSpec(rivalBuild) : null;
     const { res, W } = sizeCanvas();
     const drag = cfg.mode === 'drag';
-    const view = Object.assign({}, drag ? VIEW.drag : VIEW.road);
-    // Narrow phones get slightly smaller cars, so the whole car fits beside the gauge.
+    const scene = G.SCENE.create(cfg.scene, W, res, drag ? 'drag' : 'road');
+    const view = Object.assign({}, drag ? VIEW.drag : VIEW.road, scene.layout);
+    const dash = dashWidth(W, drag);
+    $('race').style.setProperty('--dash', dash + 'px');
+    // Narrow phones get slightly smaller cars, so the whole car fits beside the cluster.
     const length = G.GEO[cfg.build.carId].L;
-    view.s = Math.min(view.s, (W / 2 - 112) / length);
+    const front = drag ? W / 2 - dash / 2 + 18 : W / 2 - 60; // as far right as the player's nose may stand
+    view.s = Math.min(view.s, (drag ? front - 10 : W / 2 - 112) / length);
     R = {
       mode: cfg.mode, meters: cfg.meters, cfg, save: cfg.save, box: cfg.save.box, crackle: new G.PHYS.Crackle(), armed: 0, clutchRpm: 0,
-      view, res, W, scene: G.SCENE.create(cfg.scene, W, res), ppm: view.s * 100,
+      view, res, W, scene, dash, ppm: view.s * 100,
       base: view.s, zoom: 1, cam: 0, camX: 0, noseBase: 0,
       // Screen position of the player's nose.
-      nose: drag ? Math.min(W / 2 - 92, length * view.s + 100) : Math.min(W / 2 - 60, length * view.s + 92),
+      nose: Math.min(front, length * view.s + (drag ? 72 : 92)),
       phase: drag ? 'stage' : 'count', t: 0, count: 0, clock: 0, msgT: 0, shake: 0, flash: 0,
       reaction: null, foul: false, lights: 0, heat: 0, blownAt: 0, plume: 0, failing: false,
       me: racer(mine, cfg.build, drag ? 1 : 2),
-      them: rspec ? racer(rspec, rivalBuild, drag ? 0 : 1) : null,
+      them: rspec ? racer(rspec, rivalBuild, drag ? 0 : 3) : null,
       road: null, fx: G.FX.create(), skids: [], oil: [], siren: null, offered: '', stop: '', wrecked: false,
-      nearCount: 0, combo: 0, bonus: 0, escapes: 0, duelsWon: 0, last: performance.now(), acc: 0,
+      cuts: 0, combo: 0, bonus: 0, escapes: 0, duelsWon: 0, last: performance.now(), acc: 0,
       top: 0, sprint: null, sprintAt: cfg.save.units === 'mph' ? 96.56 : 100, marks: {}, won: false, cells: null,
       laneY, laneScale, screenX,
     };
     R.noseBase = R.nose;
     if (R.them) {
       R.them.delay = cfg.rival.react * (0.85 + Math.random() * 0.3);
-      R.them.jitter = (Math.random() - 0.5) * 300;
+      // A tournament driver never fluffs a shift.
+      R.them.pro = !!cfg.rival.pro;
+      R.them.jitter = R.them.pro ? 0 : (Math.random() - 0.5) * 300;
     }
     if (!drag) {
       G.HIGHWAY.setup(R, { message, end, wreck });
@@ -295,7 +335,7 @@
     R.sound = G.AUDIO.createEngine(mine.eng, mine.sound);
     // The rival is only an exhaust note: no turbo or gear noise to muddy yours.
     R.rsound = rspec ? G.AUDIO.createEngine(rspec.eng, Object.assign({}, rspec.sound, { kind: 'na', whine: false, lope: 0 })) : null;
-    input.gas = input.brake = input.nos = input.clutch = false;
+    release();
     $('race').classList.toggle('lanes', !drag);
     $('btn-nos').hidden = !mine.nosHp;
     $('btn-race').hidden = true;
@@ -313,17 +353,22 @@
   }
 
   // ---------- simulation ----------
+  // A tournament driver presses the nitrous a second after leaving, everyone else when they get round to it.
+  const rivalNos = (them, clock) => clock > (them.pro ? them.delay + 1 : 1.5);
+
   function rivalInput(them) {
     const v = them.v;
-    if (R.phase !== 'run') return { gas: 0.5, held: R.mode === 'drag' };
-    if (R.clock < them.delay) return { gas: 0.6, held: R.mode === 'drag' };
+    // On the line a tournament driver holds the revs the car launches best from.
+    const hold = them.pro && (v.rpm < v.spec.tune.launch ? 1 : 0.2);
+    if (R.phase !== 'run') return { gas: hold || 0.5, held: R.mode === 'drag' };
+    if (R.clock < them.delay) return { gas: hold || 0.6, held: R.mode === 'drag' };
     // Over the line, the rival lifts.
     if (them.time !== null) { if (R.mode === 'highway') G.HIGHWAY.dodge(R, them); return { gas: 0 }; }
     // The limiter holds revs just under its setting, so a late shift point has to stay below that or it never comes.
     const late = Math.min(shiftPoint(v.spec, v.gear) + them.jitter, v.spec.revLimit - 200);
     if (v.shiftT <= 0 && !v.slipping && v.rpm >= late) { v.shift(1); them.flame = 0.12; }
     if (R.mode === 'highway') G.HIGHWAY.dodge(R, them);
-    return { gas: 1, nos: R.clock > 1.5 };
+    return { gas: 1, nos: rivalNos(them, R.clock) };
   }
 
   function playerInput() {
@@ -331,7 +376,7 @@
     // At the pumps the car drives itself; with a dry tank the pedal does nothing.
     if (road && road.pit) return { gas: road.pit.phase === 'out' ? 0.4 : 0 };
     if (road && road.dry) return { gas: 0, brake: input.brake };
-    const gas = input.gas ? 1 : 0;
+    const gas = input.gas;
     if (R.box === 'clutch') return { gas: R.mode !== 'drag' && R.phase === 'count' ? 0.45 : gas, brake: input.brake, nos: input.nos, manual: true, clutch: input.clutch };
     if (R.mode === 'drag' && (R.phase === 'stage' || R.phase === 'count')) return { gas, held: true };
     if (R.mode === 'drag' && R.phase === 'run' && R.reaction === null) return { gas, held: true };
@@ -478,7 +523,7 @@
     Object.assign(ghost, t.v);
     while (ghost.x < R.meters && clock < 200) {
       if (ghost.shiftT <= 0 && !ghost.slipping && ghost.rpm >= shiftPoint(ghost.spec, ghost.gear)) ghost.shift(1);
-      ghost.step(DT, { gas: clock < t.delay ? 0 : 1, held: clock < t.delay, nos: clock > 1.5 });
+      ghost.step(DT, { gas: clock < t.delay ? 0 : 1, held: clock < t.delay, nos: rivalNos(t, clock) });
       clock += DT;
     }
     t.time = clock;
@@ -500,7 +545,7 @@
       mode: R.mode, meters: R.meters, rival: R.cfg.rival, reason: finished ? 'finish' : reason,
       top: R.top, sprint: R.sprint, marks: R.marks,
       time: me.time, reaction: R.reaction, trap: me.trap, rivalTime: them ? them.time : null,
-      blown: me.v.blown, foul: R.foul, distance: me.v.x, bonus: R.bonus, nearCount: R.nearCount,
+      blown: me.v.blown, foul: R.foul, distance: me.v.x, bonus: R.bonus, cuts: R.cuts, traffic: R.save.traffic,
       escapes: R.escapes, duelsWon: R.duelsWon, fuel: road ? road.spent : 0,
       fine: chase && (reason === 'busted' || reason === 'quit') ? 800 * chase.level : 0,
     };
@@ -614,7 +659,7 @@
     const target = Math.max(-0.014, Math.min(0.02, accel * 0.0021));
     r.pitch += (target - r.pitch) * Math.min(1, dt * 9);
     r.flame = Math.max(0, r.flame - dt);
-    const gas = isPlayer ? (input.gas ? 1 : 0) : R.phase === 'run' ? 1 : 0;
+    const gas = isPlayer ? input.gas : R.phase === 'run' ? 1 : 0;
     // The player's flames follow the pops; rivals just spit one on a lift.
     if (!isPlayer && r.prevGas && !gas && v.rpm > 4500 && (r.build.parts.exhaust || 0) >= 2) backfire(r, 2);
     r.prevGas = gas;
@@ -691,10 +736,10 @@
     // The scenery scrolls by distance covered, so a changing zoom never makes it jump.
     R.cam += (me.v.x - R.camX) * R.ppm;
     R.camX = me.v.x;
-    scene.draw(ctx, R.cam, view.dashes, view.top, view.bottom, !!R.road);
+    scene.draw(ctx, R.cam, R);
 
     // Finish and start lines.
-    if (R.meters) {
+    if (R.meters && !scene.lines) {
       const sx = screenX(R.meters);
       if (sx > -20 && sx < W + 20)
         for (let y = view.top + 2, row = 0; y < view.bottom - 3; y += 8, row++)
@@ -703,7 +748,7 @@
             ctx.fillRect(sx + k * 8, y, 8, 8);
           }
     }
-    if (R.mode === 'drag') { ctx.fillStyle = 'rgba(255,255,255,.8)'; ctx.fillRect(screenX(0) + 2, view.top + 2, 3, view.bottom - view.top - 5); }
+    if (R.mode === 'drag' && !scene.lines) { ctx.fillStyle = 'rgba(255,255,255,.8)'; ctx.fillRect(screenX(0) + 2, view.top + 2, 3, view.bottom - view.top - 5); }
 
     ctx.fillStyle = 'rgba(0,0,0,.42)';
     for (const k of R.skids) {
@@ -729,7 +774,8 @@
         if (x > W + 40 || x + r.geo.L * sc < -40) return;
         const spin = r.v.spin > 500 ? r.spin * 1.7 : r.spin;
         if (R.road && !isPlayer) ctx.globalAlpha = G.HIGHWAY.veil(r, y, x, x + r.geo.L * sc, mine);
-        const pose = { x, ground: y, s: sc, spin, speed: Math.max(r.v.v, r.v.spin / 120), pitch: r.pitch, brake: isPlayer && input.brake, night: scene.night };
+        const pose = r.pose = { x, ground: y, s: sc, spin, speed: Math.max(r.v.v, r.v.spin / 120), pitch: r.pitch, brake: isPlayer && input.brake, night: scene.night, driver: isPlayer };
+        if (scene.reflect && !r.lift) G.RENDER.grounding(ctx, r.build, pose, scene);
         G.RENDER.drawCar(ctx, r.build, pose);
         flames(ctx, r, pose);
         ctx.globalAlpha = 1;
@@ -741,7 +787,7 @@
     addRacer(me, true);
     if (R.road) list.push(...G.HIGHWAY.entries(R, ctx, scene.night, mine));
     list.sort((a, b) => a.y - b.y).forEach((o) => o.paint());
-    if (R.road) G.HIGHWAY.tags(R, ctx);
+    if (R.road) { G.HIGHWAY.hose(R, ctx); G.HIGHWAY.tags(R, ctx); }
 
     R.fx.step(dt);
     R.fx.draw(ctx, screenX, W);
@@ -817,6 +863,9 @@
     ctx.textBaseline = 'alphabetic';
     const timed = me.time === null; // the slip takes over once you are over the line
     if (R.meters && timed) drawProgress(ctx, cx);
+    // Before the road's own readouts: the pump picture slides over the dials while it is up.
+    const boost = R.pods.boost;
+    G.GAUGES.small(ctx, 'boost', boost.x, boost.y, boost.d, v.boost);
     if (R.road) G.HIGHWAY.hud(R, ctx);
 
     ctx.textAlign = 'center';
@@ -826,14 +875,15 @@
     ctx.fillStyle = '#fff';
     ctx.font = '800 24px "Saira Condensed", sans-serif';
     if (R.mode === 'cruise') {
-      const pay = Math.round(v.x * 0.45 + R.bonus);
+      const pay = Math.round(R.bonus);
       ctx.fillText((v.x / 1000).toFixed(2) + ' KM', cx - 58, 32);
       ctx.fillStyle = pay < 0 ? '#ff5a68' : '#2ee6a0';
       ctx.fillText(dollars(pay), cx + 58, 32);
     } else if (timed) ctx.fillText(R.clock.toFixed(2), cx, 47);
     ctx.restore();
 
-    if (R.mode === 'drag' && R.phase !== 'done' && R.clock < 1.4) drawTree(ctx, cx);
+    // Where the picture has its own starting lights, those are the ones that run the count.
+    if (R.mode === 'drag' && !R.scene.tree && R.phase !== 'done' && R.clock < 1.4) drawTree(ctx, cx);
 
     if (them) {
       const gap = them.v.x - v.x;
@@ -850,23 +900,18 @@
 
     const sp = shiftPoint(s, Math.max(1, v.gear));
     const last = v.gear >= s.gears.length;
-    const dial = R.mode === 'drag' ? DIAL.drag : DIAL.road;
-    ctx.save();
-    ctx.translate(cx, dial.y);
-    ctx.scale(dial.k, dial.k);
-    G.GAUGES.draw(ctx, 0, 0, {
-      rpm: v.rpm,
+    const dash = R.dash;
+    G.GAUGES.draw(ctx, cx - dash / 2, 388 - dash * G.GAUGES.ratio, dash, {
+      style: R.save.dash, mph, rpm: v.rpm,
       max: Math.ceil((Math.max(s.revLimit, s.safeRedline) + 500) / 1000) * 1000,
       red: Math.round((Math.min(s.safeRedline, s.revLimit) - 300) / 100) * 100,
-      speed: v.v * (mph ? 2.237 : 3.6), unit: mph ? 'MPH' : 'KM/H', gear: v.gear < 0 ? 'R' : v.gear || 'N',
-      boost: s.induction === 'na' ? null : v.boost / Math.max(1, s.tune.boost), bar: v.boost, temp: v.temp,
-      nos: s.nosHp ? v.nos / s.nosTime : null,
+      speed: Math.abs(v.v) * (mph ? 2.237 : 3.6), gear: v.gear < 0 ? 'R' : v.gear || 'N', temp: v.temp,
       lights: last ? 0 : Math.max(0, Math.min(1, (v.rpm - (sp - 2000)) / 1900)),
       flash: (!last && v.gear > 0 && v.rpm >= sp - 80 && R.box !== 'auto') || v.limiter,
       damage: s.load > 1 || v.stress > 0.02 ? v.stress / 1.5 : null, time: R.t,
     });
-    ctx.restore();
     $('btn-nos').style.setProperty('--fill', (s.nosTime ? v.nos / s.nosTime : 0) * 360 + 'deg');
+    $('btn-nos').classList.toggle('empty', v.nos <= 0);
   }
 
   // The siren follows the nearest police car; the call-out button follows the nearest racer.
@@ -917,7 +962,7 @@
     R.shake = Math.max(0, R.shake - dt);
     R.flash = Math.max(0, R.flash - dt * 2.6);
     const v = R.me.v, spec = v.spec;
-    const gas = input.gas && !v.blown && !v.stalled && R.phase !== 'done' ? 1 : 0;
+    const gas = !v.blown && !v.stalled && R.phase !== 'done' ? input.gas : 0;
     const staged = R.mode === 'drag' && R.phase !== 'done' && R.reaction === null;
     const bang = v.blown || v.stalled ? 0 : R.crackle.step(dt, {
       gas, rpm: v.rpm, pops: spec.pops, als: spec.als, loud: spec.loud, pop: spec.pop,

@@ -34,7 +34,13 @@ const OLD_SAVE = {
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.stack || e.message));
-  const load = async () => { await page.reload(); await page.waitForSelector('.page'); await page.waitForTimeout(250); };
+  // The pictures redraw the screen as they arrive, so wait for them before touching it.
+  const load = async () => {
+    await page.reload();
+    await page.waitForSelector('.page');
+    await page.evaluate(() => Promise.all([window.G.ART.load(), window.G.PHOTO.load(), window.G.PHOTO.loadKits()]));
+    await page.waitForTimeout(250);
+  };
   await page.goto(url);
   await page.waitForSelector('.page');
   ok(await page.locator('#tutor .tbox').isVisible(), 'a new player is met by the mechanic');
@@ -116,15 +122,29 @@ const OLD_SAVE = {
   await nav('garage');
   ok((await page.textContent('#screen')).includes('Civic'), 'garage restores from cloud save');
 
-  // Garage fixtures are buttons.
-  const goes = [['Race', 'race'], ['Parts shop', 'shop'], ['Engine room', 'bench'], ['Dealer', 'dealer'], ['Style', 'paint'], ['Tuning', 'tune'], ['Dyno', 'dyno']];
-  const reached = [];
-  for (const [label, screen] of goes) {
-    await nav('garage');
-    await tap(`.spot[aria-label="${label}"]`);
-    if (await page.locator(`.page.p-${screen}`).count()) reached.push(label);
-  }
-  ok(reached.length === goes.length, 'every garage fixture opens its screen (' + reached.join(', ') + ')');
+  // Mia greets a first visit to her shop, explains the parts and sells them.
+  await nav('shop');
+  ok(await page.locator('.miacard').count() === 1, 'Mia introduces herself on the first visit to the shop');
+  await tap('.miabody nav button[data-id="1"]');
+  await tap('.lesson[data-id=intake]');
+  ok(await page.locator('.buycard').count() === 1 && await page.locator('.miacard').count() === 0, 'a part in her guide opens its card');
+  await tap('.buycard .x');
+  await tap('.hot.mia');
+  ok(await page.locator('.miacard').count() === 1, 'tapping Mia opens her guide again');
+  await tap('.miacard > .tx');
+  await nav('garage');
+  await nav('shop');
+  ok(await page.locator('.miacard').count() === 0 && (await saved()).mia === true, 'she only introduces herself once');
+  await nav('garage');
+  await tap('.dock [data-id=race]');
+  ok(await page.locator('.page.p-race').count() === 1, 'the garage race button opens the race menu');
+
+  // Every car owned stands in its own space, up to twelve.
+  await nav('garage');
+  await tap('.lotcar.on'); // taking a car writes the save
+  const owned = (await saved()).cars;
+  ok(await page.locator('.lotcar').count() === Math.min(12, owned.length), 'every car is parked');
+  ok(new Set(owned.filter((c) => c.spot !== undefined).map((c) => c.spot)).size === Math.min(12, owned.length), 'no two cars share a space');
 
   // A touch position for a point given in a canvas's own pixels, upright or not.
   const touch = async (points) => cdp.send('Input.dispatchTouchEvent', { type: points.length ? 'touchStart' : 'touchEnd', touchPoints: points });
@@ -143,10 +163,13 @@ const OLD_SAVE = {
   await page.waitForTimeout(250);
   ok(await page.locator('.cat.on[data-id=ecu]').count() === 1, 'tapping the ECU on the engine picks it in the parts list (upright phone)');
 
-  // The dyno: hold the gas for a full pull.
+  // The dyno: hold the gas for a full pull. It takes the whole screen, so the wallet is read on the way in.
+  await nav('garage');
+  const wallet = +(await page.textContent('.cash')).replace(/\D/g, '');
   await nav('dyno');
   await page.waitForTimeout(500);
-  const spec = await page.evaluate(() => { const sp = G.PHYS.makeSpec(G.PHYS.newBuild('civic')); return { hp: sp.hp, tq: sp.tq, cash: +document.querySelector('.cash').textContent.replace(/\D/g, '') }; });
+  const spec = await page.evaluate(() => { const sp = G.PHYS.makeSpec(G.PHYS.newBuild('civic')); return { hp: sp.hp, tq: sp.tq }; });
+  spec.cash = wallet;
   const pedal = await centre('#dyno-gas');
   await touch([{ ...pedal, id: 3 }]);
   await page.waitForTimeout(3000);
@@ -257,7 +280,7 @@ const OLD_SAVE = {
   const price = await page.evaluate((id) => G.DATA.CAR[id].price, wreck.cars[0].build.carId);
   ok(!fixed.cars[0].blown && wreck.cash - fixed.cash === price, 'repair costs what the car costs new ($' + (wreck.cash - fixed.cash) + ')');
 
-  // The engine room is two pedals and two paddles. A hard-run build climbs in temperature until it warns.
+  // The engine room is the two pedals. A hard-run build climbs in temperature.
   await page.evaluate(() => {
     const s = JSON.parse(localStorage.getItem('redline-save-v1'));
     s.cars[0].build.engineId = 'b16b';
@@ -269,24 +292,19 @@ const OLD_SAVE = {
   await load();
   await nav('bench');
   await page.waitForTimeout(1500);
-  const deck = await page.evaluate(() => [...document.querySelectorAll('.deck button')].map((b) => b.id).join(' '));
-  ok(deck === 'b-brake b-down b-up b-gas' && await page.locator('.bench-view button, .cluster button').count() === 0, 'engine room controls are brake, shift down, shift up, gas (' + deck + ')');
-  const gauge = () => page.evaluate(() => ({ rpm: document.getElementById('b-hp').textContent, gear: document.getElementById('b-tach').dataset.gear, cool: +document.querySelector('#g-cool b').textContent, boost: document.querySelector('#g-boost b').textContent }));
+  const deck = await page.evaluate(() => [...document.querySelectorAll('.p-bench .content button')].map((b) => b.id).join(' '));
+  ok(deck === 'b-brake b-gas' && await page.locator('#b-tach, #b-up, #b-down').count() === 0, 'engine room controls are just the brake and the gas (' + deck + ')');
+  const gauge = () => page.evaluate(() => ({ rpm: +document.getElementById('b-rpm').textContent, cool: +document.querySelector('#g-cool b').textContent, boost: document.querySelector('#g-boost b').textContent }));
   const cold = await gauge();
-  await tap('#b-up');
-  await page.waitForTimeout(200);
-  ok((await gauge()).gear === '1', 'the engine starts by itself and takes first gear');
+  ok(cold.rpm > 500, 'the engine starts by itself (' + cold.rpm + ' rpm)');
   const gp = await centre('#b-gas');
   await touch([{ ...gp, id: 7 }]);
-  for (let i = 0; i < 3; i++) { await page.waitForTimeout(1600); await tap('#b-up'); }
-  await page.waitForTimeout(9000);
+  await page.waitForTimeout(16000);
   const hot = await gauge();
   await touch([]);
-  ok(hot.cool > cold.cool + 30, `engine temperature climbs under load (${cold.cool} to ${hot.cool} °C)`);
+  ok(hot.cool > cold.cool + 30, `engine temperature climbs under throttle (${cold.cool} to ${hot.cool} °C)`);
   ok(+hot.boost > 0.8, 'boost reads in bar (' + hot.boost + ')');
   await page.screenshot({ path: '/tmp/claude-0/s/788911175525/scratchpad/shots/hot-room.png' });
-  await tap('#b-down');
-  await page.waitForTimeout(200);
 
   // A garage saved by the first version still loads.
   await page.evaluate((old) => { sessionStorage.clear(); localStorage.setItem('redline-save-v1', JSON.stringify(old)); }, OLD_SAVE);
@@ -298,7 +316,44 @@ const OLD_SAVE = {
   const m = await saved();
   const car = m.cars[0];
   ok(car && car.build.carId === 'sti' && m.cash === 777 && m.units === 'mph' && m.beaten[0] === 'r1' && m.best['402'] === 14.1, 'old save keeps car, cash and progress');
-  ok(car.build.decal === 1 && car.build.wing === 3 && car.build.glow === '#20d0ff' && car.build.rim === '' && car.build.parts.turbo === 1 && car.build.parts.induction === 0, 'old save keeps looks and parts, factory rim colour returns');
+  ok(car.build.decal === 1 && car.build.glow === '#20d0ff' && car.build.rim === '' && car.build.parts.turbo === 1 && car.build.parts.induction === 0, 'old save keeps looks and parts, factory rim colour returns');
+
+  // Bodywork comes out of the kits. A save holding the drawn parts that have gone is paid back once.
+  await page.evaluate(() => {
+    const build = Object.assign(G.PHYS.newBuild('chiron'), { wing: 3, skirt: true, front: 2 });
+    const car = { uid: 'c1', owned: {}, engines: [], engineParts: {}, looks: ['wing:3', 'skirt:true', 'front:2'], blown: false, dyno: {}, build };
+    sessionStorage.clear();
+    localStorage.setItem('redline-save-v1', JSON.stringify({ v: 2, art: 2, ts: Date.now() + 1e9, cash: 500000, tut: 'done', mia: true, current: 'c1', cars: [car] }));
+  });
+  await load();
+  const cost = (n) => page.evaluate((n) => G.CAREER.lookPrice(n, 'chiron'), n);
+  const paid = (await cost(2200)) + (await cost(700)) + (await cost(2400));
+  await nav('paint');
+  await tap('[data-act=styletab][data-id=parts]');
+  await page.waitForTimeout(200);
+  let now = await saved();
+  await tap('[data-act=part][data-n="1"]');
+  await tap('[data-act=buylook]');
+  now = await saved();
+  ok(now.cash === 500000 + paid - (await cost(Math.round(15000 * 0.18))), 'old drawn parts are paid back and a kit bumper is bought once (' + now.cash + ')');
+  await tap('[data-act=material][data-n="2"]');
+  ok((await saved()).cash === now.cash, 'trying carbon does not buy it');
+  await tap('[data-act=buylook]');
+  const carbon = await saved();
+  ok(carbon.cash === now.cash - (await cost(1200)) && carbon.cars[0].build.body.front.m === 2 && carbon.cars[0].build.body.front.k === 1, 'the bumper is in carbon fibre');
+  await tap('[data-act=material][data-n="0"]');
+  await tap('[data-act=material][data-n="2"]');
+  ok((await saved()).cash === carbon.cash, 'switching back to carbon already paid for is free');
+  await tap('[data-act=styletab][data-id=kits]');
+  await tap('[data-act=kit][data-id="2"]');
+  await tap('[data-act=buylook]');
+  const kitted = await saved();
+  ok(kitted.cars[0].build.photoKit === 2 && kitted.cars[0].build.body.front.m === 2, 'a whole kit goes on over the chosen materials');
+  await tap('[data-act=styletab][data-id=parts]');
+  await tap('[data-act=part][data-n="1"]');
+  const mixed = await saved();
+  ok(mixed.cash === kitted.cash && mixed.cars[0].build.photoKit === 0 && mixed.cars[0].build.body.front.k === 1 && mixed.cars[0].build.body.spoiler.k === 2,
+    'one part swaps back for free and the rest of the kit stays on');
 
   ok(!errors.length, 'no page errors ' + errors.join(' | '));
   await browser.close(); srv.close();

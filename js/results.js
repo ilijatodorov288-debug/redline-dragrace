@@ -11,7 +11,7 @@
   function figures(r, save) {
     const u = save.units, out = [];
     if (r.mode === 'cruise') {
-      out.push(['Distance', (r.distance / 1000).toFixed(2) + ' km'], ['Top speed', speed(r.top, u)], ['Near passes', r.nearCount]);
+      out.push(['Distance', (r.distance / 1000).toFixed(2) + ' km'], ['Top speed', speed(r.top, u)], ['Cut-ups', r.cuts]);
       if (r.fuel) out.push(['Fuel bought', '−' + money(r.fuel)]);
       if (r.duelsWon) out.push(['Street races won', r.duelsWon]);
       if (r.escapes) out.push(['Police escapes', r.escapes]);
@@ -40,7 +40,7 @@
     if (r.cup && r.cup.state === 'champion') return 'Champion!';
     if (r.pink) return r.win ? 'Car Won' : 'Car Lost';
     if (r.foul) return 'Red Light';
-    if (r.cup) return r.cup.state === 'through' ? 'Round Won' : 'Knocked Out';
+    if (r.cup) return r.cup.state === 'through' ? `${r.cup.round + 1} of ${CAREER.CUP_SIZE} beaten` : 'Knocked Out';
     if (r.blown && !r.win) return 'Engine Blown';
     return r.rival ? (r.win ? 'You Win' : 'You Lose') : 'Run Complete';
   }
@@ -52,7 +52,7 @@
     const won = r.pink ? `<b>${r.win ? '+' : '−'} ${r.pink}</b>` : `<b>${r.cash < 0 ? '−' : '+'}${money(Math.abs(r.cash))}</b>`;
     const got = CAREER.CRATE_TYPES.filter((t) => r.crates[t]).map((t) => `<u class="${t}">+${r.crates[t]} ${t} crate${r.crates[t] > 1 ? 's' : ''}</u>`).join('');
     const next = r.pink ? ''
-      : r.cup ? (r.cup.state === 'through' ? btn('cupnext', 'Next round', 'primary big') : btn('cupnext', 'Cups', 'big'))
+      : r.cup ? (r.cup.state === 'through' ? btn('cupnext', 'Next race', 'primary big') : btn('cupnext', 'Cups', 'big'))
       : btn('again', 'Race again', 'primary big');
     return `<canvas class="studio result" data-studio="result"></canvas>
       <h1 class="verdict ${good ? 'good' : 'bad'}">${title(r)}</h1>

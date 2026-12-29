@@ -1,5 +1,5 @@
 /*
- * Rims painted part by part, and the twenty photographed ones. Those come as one picture with a tile
+ * Rims painted part by part, and the photographed ones. Those come as one picture with a tile
  * each, and a second picture saying which pixels are outer lip (red), screws (green) and centre cap
  * (blue); whatever is left of a rim is spokes. Painting a part keeps how light or dark each pixel was
  * against the rest of that part, so its creases, reflections and shadows stay.
@@ -15,6 +15,11 @@
     ['Snow Mesh', 3600], ['Midnight Twin', 3100], ['Tri Silver', 2900], ['Night Turbine', 4000], ['Tangerine', 3300],
     ['Rose Lace', 4600], ['Brushed Dish', 2800], ['Black Five', 3000], ['Diamond', 4400], ['Purple Twist', 3700],
     ['Gold Vortex', 5200], ['White Seven', 2700], ['Gunmetal Knot', 3900], ['Five Hole', 3000], ['Thirteen', 4800],
+    ['Wave Three', 3500], ['Chrome Star', 3300], ['Copper Rays', 3800], ['Red Fang', 4100], ['Gear Dish', 3900],
+    ['Ice Lattice', 4300], ['Gold Lock', 4700], ['Blade Eight', 3600], ['Red Lock', 4200], ['Rally White', 2500],
+    ['Violet Edge', 3700], ['Block Cross', 3400], ['Split Arrow', 3200], ['Blue Halo', 4000], ['Silver Web', 4500],
+    ['Champagne V', 3500], ['Black Lock', 4100], ['Cobalt Hook', 4400], ['Bronze Hex', 4600], ['Carbon Aero', 5600],
+    ['Silver Fan', 3800],
   ];
 
   let sheets = null, loading = null;

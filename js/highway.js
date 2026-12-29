@@ -6,13 +6,32 @@
  */
 (function (G) {
   'use strict';
-  const { PHYS, RENDER, AUDIO, FX } = G;
+  const { PHYS, CAREER, RENDER, AUDIO, FX } = G;
   const LANES = 5;
   const LIMIT = 150 / 3.6;          // over this the police come after you, m/s
-  const RADAR_TIME = 2.2;           // seconds over it before a cruiser comes out without being passed
-  const COOLDOWN = 20;              // seconds of peace once you have shaken them off
+  const RADAR_TIME = 8;             // seconds over it before a cruiser comes out without being passed
+  const COOLDOWN = 60;              // seconds of peace once you have shaken them off
+  // Police are rare. Metres to the first patrol car and to where the radar starts watching, and between
+  // one patrol and the next.
+  const PATROL_FIRST = [2500, 4000], PATROL_GAP = [4000, 6000], RADAR_FROM = 3000;
   const WRECK = 250 / 3.6;          // a crash at this speed or more ends the run
+  // A cut-up: swerve with under CUT_TIME seconds to spare (LATE_CUT for the bonus), closing on the car,
+  // still above CUT_SPEED when you clear it, and within CUT_CHAIN seconds of the last one to keep the run going.
+  const CUT_SPEED = 100 / 3.6, CUT_CLOSING = 8, CUT_TIME = 0.9, LATE_CUT = 0.45, CUT_CHAIN = 8;
   const TAKE_STATION = 320;         // metres ahead at which a station can be pulled into
+  const PIT_LIFT = 8;               // screen px the car climbs out of the emergency lane beside the pumps
+  // The station picture: px on screen per picture px at full size, and where things are on it: the first
+  // pump's middle, the end of its hose, the nozzle in its holder, its little screen and the canopy lamps.
+  const STATION = {
+    scale: 0.255, pump: 957, hose: [1027, 300], holder: [1035, 252], screen: [922, 218, 999, 253],
+    lifted: [1025, 222, 57, 177], // the nozzle and hose beside the pump, left out while they are in your car
+    lamps: [753, 1027, 1302, 1585, 1866], lampY: 104,
+  };
+  const PLUG = 0.6, UNPLUG = 0.45;  // seconds the nozzle takes to reach the car, and to go back
+  // The pump picture drawn beside you while filling, and its screen, both as parts of the picture.
+  const PUMP = { tall: 440, screen: [136, 219, 529, 428] };
+  // Tank sizes in litres, for the readout on the pump.
+  const TANK = { miata: 48, ae86: 50, civic: 45, silvia: 65, s2000: 50, evo: 55, sti: 60, rx7: 76, supra: 70, m3: 63, r34: 65, mustang: 61, camaro: 72, hellcat: 70, z06: 70, viper: 60, gt3: 64, r35: 74, f458: 86, aventador: 90, chiron: 100 };
   const CHALLENGE = 24;             // metres within which a street racer can be called out
   const DUEL = 800;                 // metres
   const COP_TOP = [0, 58, 70, 82];  // a cruiser's top speed at each wanted level, m/s
@@ -26,7 +45,7 @@
   const traffic = (R) => TRAFFIC[R.save.traffic] || TRAFFIC.light;
   const CIVIL = ['sedan', 'sedan', 'sedan', 'suv', 'suv', 'hatch', 'hatch', 'van'];
   const CIVIL_PAINT = ['#b8bfcc', '#7d1f2e', '#2d5c92', '#e8e4d6', '#2f6b47', '#c8861c', '#30333d', '#f4f5f7', '#16181f', '#5d6b7a'];
-  const COP_CAR = { carId: 'sedan', paint: '#0c0e14', parts: {}, wing: -1, caliper: '#3c414c', rim: '#23262e', wheel: 12 };
+  const COP_CAR = { carId: 'sedan', paint: '#0c0e14', parts: {}, caliper: '#3c414c', rim: '#23262e', wheel: 12 };
   const NAMES = ['KENJI', 'RICO', 'NOVA', 'DEX', 'YUKI', 'BLAZE', 'TITO', 'JETT', 'SASHA', 'LUNA'];
   const RIDES = ['civic', 'ae86', 'silvia', 's2000', 'evo', 'sti', 'rx7', 'supra', 'm3', 'r34', 'mustang', 'camaro', 'hellcat', 'z06', 'viper', 'gt3', 'r35', 'f458', 'aventador', 'chiron'];
   // Build sheets from street to all-out, so there is a racer to match any car.
@@ -57,8 +76,8 @@
 
   function setup(R, api) {
     R.road = { api, traffic: [], cops: [], tuner: null, duel: null, chase: null, speeding: 0, cool: 0, damage: 0,
-      fuel: 1, dry: false, low: false, station: 1900, pit: null, spent: 0, nextSpawn: 30, nextCop: 240, nextTuner: 130, behind: 2 };
-    R.combo = 0; R.nearCount = 0; R.bonus = 0; R.escapes = 0; R.duelsWon = 0;
+      fuel: 1, dry: false, low: false, station: 1900, pit: null, spent: 0, nextSpawn: 30, nextCop: rand(...PATROL_FIRST), radar: RADAR_FROM, nextTuner: 130, behind: 2, lane: R.me.lane, cutAt: 0 };
+    R.combo = 0; R.cuts = 0; R.bonus = 0; R.escapes = 0; R.duelsWon = 0;
   }
 
   // ---------- traffic ----------
@@ -89,7 +108,7 @@
     // The far lanes are the fast ones.
     const speed = 31 - lane * 2.2 + rand(-1, 1);
     return { x, lane, y: lane, len: carLen(carId), speed, cruise: speed, spin: 0, blink: 0, passed,
-      build: { carId, paint: pick(CIVIL_PAINT), parts: {}, wing: -1, caliper: '#3c414c' } };
+      build: { carId, paint: pick(CIVIL_PAINT), parts: {}, caliper: '#3c414c' } };
   }
 
   // Traffic only turns up ahead as you cover ground, so while you dawdle some comes past from behind.
@@ -143,18 +162,32 @@
     c.spin += (c.speed / 0.32) * dt;
   }
 
-  function nearPasses(R) {
-    const me = R.me;
-    for (const c of R.road.traffic) {
+  /*
+   * A cut-up is swerving out from behind a car at the last moment and getting past it. Holding a lane and
+   * passing cars earns nothing.
+   */
+  function cutUps(R) {
+    const me = R.me, road = R.road;
+    if (me.lane !== road.lane) {
+      for (const c of road.traffic) {
+        if (c.passed || c.lane !== road.lane) continue;
+        // Seconds left before your nose would have been in its tail.
+        const closing = me.v.v - c.speed, left = (c.x - c.len - me.v.x) / closing;
+        if (closing > CUT_CLOSING && left > 0 && left < CUT_TIME) c.cut = left;
+      }
+      road.lane = me.lane;
+    }
+    if (R.t - road.cutAt > CUT_CHAIN) R.combo = 0;
+    for (const c of road.traffic) {
       if (c.passed || c.x >= me.v.x - me.len) continue;
       c.passed = true;
-      // No pay for picking them off from the emergency lane.
-      if (me.lane >= LANES || me.v.back || Math.abs(c.lane - me.lane) !== 1 || me.v.v - c.speed <= 8) continue;
-      R.combo++; R.nearCount++;
-      // Cars are few and far between, so each close one is worth more.
-      const pay = 180 + Math.min(R.combo, 20) * 50;
+      // Not from the emergency lane or in reverse, and not below the speed that makes it one.
+      if (c.cut === undefined || road.pit || me.lane >= LANES || me.v.back || me.v.v < CUT_SPEED) continue;
+      R.combo++; R.cuts++;
+      road.cutAt = R.t;
+      const late = c.cut < LATE_CUT, pay = CAREER.cutPay(R.save.traffic, R.combo, late);
       R.bonus += pay;
-      R.road.api.message('NEAR PASS ×' + R.combo + '  +$' + pay, 0.9, 'warn');
+      road.api.message(`${late ? 'LATE CUT' : 'CUT UP'} ×${R.combo}  +$${pay.toLocaleString('en-US')}`, 0.9, late ? 'good' : 'warn');
       AUDIO.sfx.near();
     }
   }
@@ -206,6 +239,8 @@
       r.hit = 1.2;
       if (isPlayer && r.v.back) { backInto(R, r, c); return; }
       const speed = r.v.v, closing = Math.max(0, speed - c.speed);
+      // Clip it and there is nothing to be paid for that one.
+      if (isPlayer) c.cut = undefined;
       if (isPlayer && R.mode === 'cruise' && speed >= WRECK && closing >= 30) {
         crash(R, r, 70);
         c.x = r.v.x + c.len + 1;
@@ -254,7 +289,7 @@
     const x = R.me.v.x + rand(45, 75);
     const lane = [4, 3, 2, 1].find((l) => clear(R, l, x - 9, x + 9));
     if (lane === undefined) return; // no gap just there: try again next step
-    road.nextCop = x + rand(500, 850);
+    road.nextCop = x + rand(...PATROL_GAP);
     road.cops.push(cop(x, lane, 25));
   }
 
@@ -269,12 +304,12 @@
   function watch(R, dt) {
     const road = R.road, v = R.me.v;
     road.cool = Math.max(0, road.cool - dt);
-    road.speeding = v.v > LIMIT && !road.cool ? road.speeding + dt : Math.max(0, road.speeding - dt * 2);
+    road.speeding = v.v > LIMIT && !road.cool && v.x >= road.radar ? road.speeding + dt : Math.max(0, road.speeding - dt * 2);
     if (road.chase || road.cool) return;
     // Past a patrol car over the line sets it off at once.
     const seen = road.cops.find((c) => c.x < v.x - 1 && v.x - c.x < 30);
     if (seen && v.v > LIMIT + 1) { startChase(R, seen); return; }
-    if (road.speeding > RADAR_TIME && v.x > 250) {
+    if (road.speeding > RADAR_TIME) {
       const c = cop(v.x - 30, Math.round(R.me.y), v.v * 0.9);
       road.cops.push(c);
       startChase(R, c);
@@ -366,14 +401,15 @@
     // All of them far behind for long enough, and they give up.
     ch.lost = units.every((c) => v.x - c.x > 110) ? ch.lost + dt : 0;
     if (ch.lost < 2.5) return;
-    const reward = 700 * ch.level;
+    const reward = Math.round(700 * ch.level * CAREER.roadPay(R.save.traffic).share);
     R.bonus += reward;
     R.escapes++;
     for (const c of units) c.mode = 'patrol';
     road.chase = null;
     road.cool = COOLDOWN;
-    road.nextCop = v.x + 700;
-    road.api.message('YOU LOST THEM  +$' + reward, 2, 'good');
+    road.radar = v.x + RADAR_FROM;
+    road.nextCop = v.x + rand(...PATROL_GAP);
+    road.api.message(reward ? 'YOU LOST THEM  +$' + reward.toLocaleString('en-US') : 'YOU LOST THEM', 2, 'good');
     AUDIO.sfx.cash();
   }
 
@@ -388,8 +424,10 @@
       const d = Math.abs(PHYS.performanceIndex(PHYS.makeSpec(b)) - target);
       if (d < gap) { gap = d; best = b; }
     }
-    // Each tuner runs one of the body kits, in their own colours.
-    return Object.assign(best, pick(G.KITS.KITS).look, {
+    // Tuners sit low on their own wheels, and run a body kit where their car has one.
+    const kits = G.PHOTO.kits(best.carId).length;
+    return Object.assign(best, {
+      ride: pick([1, 2]), wheel: pick([-1, 0, 2, 4, 10, 16, 18, 19, 22, 23]), photoKit: kits ? 1 + Math.floor(Math.random() * kits) : 0,
       paint: pick(['#ff5a1f', '#9ad014', '#14b8c8', '#e850a0', '#f2c200', '#7a1fa0', '#e01010', '#1c50c8', '#181820', '#f4f4ee']),
       finish: pick(['gloss', 'metallic', 'pearl', 'matte']),
       rim: pick(['#d0d4dc', '#2a2c33', '#c9a13b', '#e0262e', '#2f7bff', '#2ee67a']),
@@ -406,7 +444,7 @@
     if (lane === undefined) return;
     road.nextTuner = x + rand(550, 900);
     const build = streetBuild(R.me.v.spec), spec = PHYS.makeSpec(build);
-    const wager = Math.max(1000, Math.round((PHYS.performanceIndex(spec) * 7) / 500) * 500);
+    const wager = Math.round(Math.max(1000, Math.round((PHYS.performanceIndex(spec) * 7) / 500) * 500) * CAREER.roadPay(R.save.traffic).share);
     road.tuner = { x, lane, y: lane, v: 27, len: carLen(build.carId), build, spec, wager, name: pick(NAMES), spin: 0, car: null, waited: 0, done: false };
   }
 
@@ -504,7 +542,8 @@
     const won = mine && (!theirs || v.x >= t.x);
     R.bonus += won ? t.wager : -t.wager;
     if (won) R.duelsWon++;
-    road.api.message(won ? `YOU BEAT ${t.name}  +$${t.wager.toLocaleString('en-US')}` : `${t.name} TAKES IT  −$${t.wager.toLocaleString('en-US')}`, 2.4, won ? 'good' : 'bad');
+    const stake = t.wager ? `  ${won ? '+' : '−'}$${t.wager.toLocaleString('en-US')}` : '';
+    road.api.message((won ? `YOU BEAT ${t.name}` : `${t.name} TAKES IT`) + stake, 2.4, won ? 'good' : 'bad');
     if (won) AUDIO.sfx.cash();
     else AUDIO.sfx.foul();
     road.duel = null;
@@ -531,59 +570,108 @@
     if (road.fuel <= 0) { road.dry = true; road.api.message('OUT OF FUEL', 2.6, 'bad'); }
   }
 
+  // Whether the pumps can be used at all right now.
+  function pumpsOpen(R) {
+    const road = R.road;
+    return !!road && R.mode === 'cruise' && R.phase === 'run' && !road.pit && !road.chase && !road.duel && !R.me.v.blown;
+  }
+
+  // Where the car's nose has to stop for its filler to sit just past the pump's hose.
+  const pumpStop = (R) => R.road.station - 0.05 + (G.GEO[R.me.build.carId].L - RENDER.fillerAt(R.me.build).x) / 100;
+
+  // Stopped in the emergency lane, close enough to a pump for the hose to reach.
+  const beside = (R) => R.me.lane === LANES && Math.abs(R.me.v.v) < 0.5 && Math.abs(pumpStop(R) - R.me.v.x) < 6;
+
   // Metres to a station you can pull into right now, or null.
   function pitOffer(R) {
-    const road = R.road;
-    if (!road || R.mode !== 'cruise' || R.phase !== 'run' || road.pit || road.chase || road.duel || R.me.v.blown) return null;
-    const away = road.station - R.me.v.x;
-    return away > 12 && away < TAKE_STATION && road.fuel < 0.92 ? away : null;
+    if (!pumpsOpen(R)) return null;
+    const away = R.road.station - R.me.v.x;
+    return away > 12 && away < TAKE_STATION && R.road.fuel < 0.92 ? away : null;
+  }
+
+  function startPit(R) {
+    const v = R.me.v;
+    if (v.back) { v.v = 0; v.back = false; v.gear = 1; }
+    R.road.pit = { phase: 'in', t: 0, cost: 0, from: R.road.fuel };
+    v.stalled = false;
+    R.me.lane = LANES;
+    R.road.api.message('PULLING IN', 1.2, 'warn');
   }
 
   function pit(R) {
     if (pitOffer(R) === null) return false;
-    const v = R.me.v;
-    if (v.back) { v.v = 0; v.back = false; v.gear = 1; }
-    R.road.pit = { phase: 'in', cost: 0 };
-    R.me.v.stalled = false;
-    R.me.lane = 0;
-    R.road.api.message('PULLING IN', 1.2, 'warn');
+    startPit(R);
     return true;
   }
 
-  // The car drives itself up to the pumps, fills, and rejoins.
+  // A tap on the station calls the car in to it. x, y: where on the stage. Returns whether it was hit.
+  function tap(R, x, y) {
+    const road = R.road, at = road && road.box;
+    if (!at || x < at.x || x > at.x + at.w || y < at.y || y > at.y + at.h) return false;
+    if (road.pit) return true;
+    if (road.chase) road.api.message('LOSE THE POLICE FIRST', 1.6, 'warn');
+    else if (road.duel) road.api.message('FINISH THE RACE FIRST', 1.6, 'warn');
+    else if (road.fuel >= 0.995) road.api.message('TANK IS FULL', 1.4, 'good');
+    else if (pumpsOpen(R)) {
+      if (R.me.v.x < pumpStop(R) + 6) startPit(R);
+      else road.api.message('PAST THE PUMP · BACK UP TO IT', 1.8, 'warn');
+    }
+    return true;
+  }
+
+  // The car drives itself up to the pumps, the nozzle goes in, it fills, and it rejoins.
   function pitStep(R, dt) {
-    const road = R.road, p = road.pit, me = R.me, v = me.v, stop = road.station + 1.2;
-    me.lane = 0;
+    const road = R.road, p = road.pit, me = R.me, v = me.v, stop = pumpStop(R);
+    const next = (phase) => { p.phase = phase; p.t = 0; };
+    const hold = () => { v.v = 0; v.x = stop; me.lift = PIT_LIFT; };
+    if (p.phase !== 'out') me.lane = LANES;
+    p.t += dt;
     if (p.phase === 'in') {
       const left = stop - v.x;
-      // From a standstill it pulls away first, then brakes for the pumps.
-      v.v = Math.min(Math.max(3, Math.sqrt(Math.max(0, 2 * 15 * left))), Math.max(v.v, Math.min(12, v.v + 8 * dt)));
-      me.lift = 30 * clamp(1 - (left - 6) / 45, 0, 1);
-      if (left <= 0.15) { v.v = 0; v.x = stop; p.phase = 'fill'; }
+      if (left < -0.15) {
+        // It had stopped a little past the pump, so it rolls back to it.
+        v.v = 0;
+        v.x = Math.max(stop, v.x - 2.5 * dt);
+      } else {
+        // From a standstill it pulls away first, then brakes for the pumps.
+        v.v = Math.min(Math.max(3, Math.sqrt(Math.max(0, 2 * 15 * left))), Math.max(v.v, Math.min(12, v.v + 8 * dt)));
+      }
+      me.lift = PIT_LIFT * clamp(1 - (left - 6) / 45, 0, 1);
+      if (Math.abs(stop - v.x) <= 0.15) { hold(); next('plug'); }
+    } else if (p.phase === 'plug') {
+      hold();
+      if (p.t >= PLUG) { next('fill'); AUDIO.sfx.nozzle(); }
     } else if (p.phase === 'fill') {
-      v.v = 0;
-      const add = Math.min(1 - road.fuel, dt * 0.55);
+      hold();
+      const add = Math.min(1 - road.fuel, dt * 0.4);
       road.fuel += add;
       p.cost += add * tankPrice(v.spec);
+      if ((p.glug = (p.glug || 0) - dt) <= 0) { p.glug = 0.13; AUDIO.sfx.glug(); }
       if (road.fuel >= 0.999) {
         const paid = Math.round(p.cost);
         R.bonus -= paid;
         road.spent += paid;
         road.fuel = 1;
         road.dry = road.low = false;
-        p.phase = 'out';
-        p.speed = 0;
+        next('unplug');
+        AUDIO.sfx.nozzle();
         AUDIO.sfx.cash();
         road.api.message('FULL TANK  −$' + paid, 1.4, 'good');
       }
+    } else if (p.phase === 'unplug') {
+      hold();
+      if (p.t >= UNPLUG) { next('out'); p.speed = 0; }
     } else {
       p.speed = Math.min(27, p.speed + 13 * dt);
       v.v = p.speed;
-      me.lift = 30 * clamp(1 - (v.x - road.station - 6) / 30, 0, 1);
+      me.lift = PIT_LIFT * clamp(1 - (v.x - road.station - 6) / 30, 0, 1);
+      // Past the pumps it moves back into the slow lane, if there is room.
+      if (me.lane === LANES && v.x > road.station + 8 && clear(R, LANES - 1, v.x - me.len - 8, v.x + 14)) me.lane = LANES - 1;
       if (p.speed >= 22 && me.lift <= 0.5) {
         me.lift = 0;
         me.hit = 1.5;
         v.rolling(v.v);
+        road.filled = { cost: p.cost, from: p.from, at: R.t };
         road.pit = null;
         nextStation(R);
       }
@@ -597,6 +685,8 @@
     if (R.phase === 'run' && !road.pit) overtakers(R, dt);
     if (R.mode === 'cruise' && R.phase === 'run') {
       if (road.pit) pitStep(R, dt);
+      // Stop beside a pump yourself and it starts filling.
+      else if (beside(R) && road.fuel < 0.995 && pumpsOpen(R)) startPit(R);
       else {
         spawnPatrol(R);
         spawnTuner(R);
@@ -611,7 +701,7 @@
     if (road.duel && R.phase === 'run') runDuel(R, dt);
     if (road.chase && R.phase === 'run') pursue(R, dt);
     if (R.phase !== 'run') return;
-    if (R.mode === 'cruise') nearPasses(R);
+    if (R.mode === 'cruise') cutUps(R);
     collide(R, R.me, true, dt);
     if (R.them && R.phase === 'run') collide(R, R.them, false, dt);
     road.cops = road.cops.filter((c) => c.mode === 'chase' || c.x > R.me.v.x - 60);
@@ -687,6 +777,7 @@
       const see = veil(o, y, x, x + geo.L * s, mine);
       out.push({ y, paint: () => {
         ctx.globalAlpha = see;
+        if (R.scene.reflect) RENDER.grounding(ctx, o.build, { x, ground: y, s }, R.scene);
         if (o.mode) { paintCop(ctx, o, x, y, s, night, R.t); ctx.globalAlpha = 1; return; }
         RENDER.drawCar(ctx, o.build, { x, ground: y, s, spin: o.spin, speed: o.speed === undefined ? o.v : o.speed, night });
         if (o.blink > 0 && Math.floor(o.blink * 5) % 2) {
@@ -718,7 +809,7 @@
     const left = t.x > R.me.v.x ? R.screenX(t.x - t.len) : R.screenX(t.x) - geo.L * s;
     const cx = left + (geo.L * s) / 2, top = R.laneY(t.y) - geo.H * s - 22;
     if (cx < -20 || cx > R.W + 20) return;
-    const text = `${t.name}  $${t.wager.toLocaleString('en-US')}`;
+    const text = t.wager ? `${t.name}  $${t.wager.toLocaleString('en-US')}` : t.name;
     ctx.font = '800 12px "Saira Condensed", sans-serif';
     ctx.textAlign = 'center';
     const w = ctx.measureText(text).width + 18;
@@ -759,78 +850,179 @@
     }
   }
 
-  // A filling station on the verge: canopy, two pumps, the till and the price board.
+  // The filling station along the emergency lane, on a paved apron laid over the guardrail.
   function roadside(R, ctx) {
-    const road = R.road;
-    if (R.mode !== 'cruise') return;
-    const at = R.screenX(road.station), m = R.ppm, top = R.view.top;
-    if (at < -14 * m || at > R.W + 16 * m) return;
-    const X = (metres) => at + metres * m, base = top + 6;
-    const box = (x, y, w, h, fill) => { ctx.fillStyle = fill; ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
-    const text = (str, x, y, size, color) => {
-      ctx.fillStyle = color;
-      ctx.font = `800 ${size}px "Saira Condensed", sans-serif`;
+    const road = R.road, src = G.ART.get('station');
+    road.box = null;
+    if (R.mode !== 'cruise' || !src) return;
+    // It shrinks with the camera, like the cars.
+    const k = (STATION.scale / 0.36) * R.view.s;
+    const left = R.screenX(road.station - 1.5) - STATION.pump * k, w = src.width * k, h = src.height * k;
+    if (left > R.W + 60 || left + w < -60) return;
+    const { rail, edge } = R.view, base = edge + 3, top = base - h;
+    const night = R.scene.night, p = road.pit;
+    road.box = { x: left, y: top, w, h, k };
+    ctx.beginPath();
+    ctx.moveTo(left - 12, rail - 1); ctx.lineTo(left + w + 12, rail - 1);
+    ctx.lineTo(left + w + 54, edge - 1); ctx.lineTo(left - 54, edge - 1);
+    ctx.closePath();
+    ctx.fillStyle = RENDER.linear(ctx, 0, rail, 0, edge, night ? [[0, '#141620'], [1, '#252833']] : [[0, '#33363e'], [1, '#4a4d56']]);
+    ctx.fill();
+    ctx.fillStyle = night ? '#5a5e6c' : '#aeb2bc';
+    ctx.fillRect(left - 12, rail - 2, w + 24, 1.5);
+    const fit = STATION.scale * R.res;
+    const picture = G.ART.fitted('station', Math.round(src.width * fit), Math.round(src.height * fit));
+    if (p && (p.phase === 'plug' || p.phase === 'fill' || p.phase === 'unplug')) {
+      // The nozzle is off its holder: everything but that corner beside the pump.
+      const [lx, ly, lw, lh] = STATION.lifted;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(left, top, w, h);
+      ctx.rect(left + lx * k, top + ly * k, lw * k, lh * k);
+      ctx.clip('evenodd');
+      ctx.drawImage(picture, left, top, w, h);
+      ctx.restore();
+      // The pump's own screen counts the litres.
+      const [x0, y0, x1, y1] = STATION.screen;
+      ctx.fillStyle = '#0b1512';
+      ctx.fillRect(left + x0 * k, top + y0 * k, (x1 - x0) * k, (y1 - y0) * k);
+      ctx.fillStyle = '#a8ffc4';
       ctx.textAlign = 'center';
-      ctx.fillText(str, x, y);
-    };
-    // Forecourt, with the slip road painted on it.
-    box(X(-13), top - 14, 23 * m, 36, '#565a66');
-    box(X(-13), top - 14, 23 * m, 2, '#c9cdd8');
-    for (let i = -12; i < 9; i += 2) box(X(i), top + 17, m, 2, '#e8c55a');
-    // The till.
-    box(X(-12.6), base - 60, 5 * m, 60, '#d7d9e0');
-    box(X(-12.9), base - 70, 5.6 * m, 12, '#b01f24');
-    text('SHOP', X(-10.1), base - 60.5, 10, '#fff');
-    for (const wx of [-12.1, -10.5]) { box(X(wx), base - 46, 1.3 * m, 26, '#1c2636'); box(X(wx) + 3, base - 43, 4, 20, 'rgba(190,220,255,.28)'); }
-    box(X(-8.8), base - 40, m, 40, '#3a3d46');
-    // Canopy on its posts.
-    for (const px of [-6.6, 5.6]) box(X(px), base - 82, 7, 82, '#c9cdd8');
-    box(X(-7.6), base - 100, 15 * m, 20, '#c81f2d');
-    box(X(-7.6), base - 83, 15 * m, 4, '#f4f1e6');
-    text('REDLINE FUEL', X(0), base - 85, 15, '#fff');
-    for (let i = -6; i <= 4; i += 3.3) box(X(i), base - 79, 0.9 * m, 3, '#fff6c8');
-    if (R.scene.night) for (let i = -5.6; i <= 4.4; i += 3.3) FX.light(ctx, X(i), base - 48, 56, 40, '255,236,170', 0.32);
-    // Pumps.
-    for (const px of [-3.4, 0.6]) {
-      box(X(px) - 2, base - 3, 30, 5, '#8b909c');
-      box(X(px), base - 46, 26, 44, '#d8202c');
-      box(X(px), base - 46, 26, 6, '#8a141c');
-      box(X(px) + 4, base - 36, 18, 11, '#0d2b22');
-      text(road.pit && road.pit.phase === 'fill' ? (road.fuel * 100).toFixed(0) : '0', X(px) + 13, base - 27, 10, '#2ee6a0');
-      box(X(px) + 6, base - 20, 14, 3, '#f4f1e6');
-      ctx.strokeStyle = '#15161b'; ctx.lineWidth = 2.4;
-      ctx.beginPath(); ctx.moveTo(X(px) + 26, base - 30); ctx.quadraticCurveTo(X(px) + 40, base - 4, X(px) + 28, base - 12); ctx.stroke();
+      ctx.font = `800 ${(y1 - y0) * k}px "Saira Condensed", sans-serif`;
+      ctx.fillText(litres(R).toFixed(1), left + ((x0 + x1) / 2) * k, top + (y1 - 4) * k);
+    } else ctx.drawImage(picture, left, top, w, h);
+    if (!night) return;
+    for (const x of STATION.lamps) {
+      FX.light(ctx, left + x * k, top + STATION.lampY * k + 10, 46, 30, '255,236,190', 0.3);
+      FX.light(ctx, left + x * k, base - 2, 80, 12, '255,236,190', 0.28);
     }
-    // Price board at the far end.
-    box(X(8.6), base - 66, 4, 66, '#8b909c');
-    box(X(8.6) - 24, base - 104, 52, 44, '#14161c');
-    box(X(8.6) - 22, base - 102, 48, 14, '#c81f2d');
-    text('FUEL', X(8.6) + 2, base - 91, 12, '#fff');
-    text('$' + tankPrice(R.me.v.spec), X(8.6) + 2, base - 69, 17, '#ffd23f');
   }
 
-  function fuelGauge(R, ctx) {
-    const road = R.road, v = R.me.v, f = road.fuel;
-    const color = f > 0.5 ? '#2ee6a0' : f > 0.25 ? '#ffc53d' : '#ff3348';
-    const blink = f < 0.25 && Math.floor(R.t * 3) % 2 === 0;
-    panel(ctx, 52, 8, 158, 34, 'rgba(8,10,18,.84)', f < 0.25 ? '#ff3348' : 'rgba(255,255,255,.18)');
-    // A pump.
-    ctx.fillStyle = blink ? '#ff3348' : '#f4f6fa';
-    ctx.fillRect(63, 16, 10, 18); ctx.fillRect(61, 33, 14, 3);
-    ctx.fillRect(75, 20, 2, 11); ctx.fillRect(73, 20, 3, 2);
-    ctx.fillStyle = '#14161c'; ctx.fillRect(65, 18.5, 6, 5);
-    panel(ctx, 84, 15, 114, 8, 'rgba(255,255,255,.14)');
-    if (f > 0.01) panel(ctx, 84, 15, Math.max(8, 114 * f), 8, color);
-    ctx.textAlign = 'left';
-    ctx.font = '700 11px "Saira Condensed", sans-serif';
-    ctx.fillStyle = '#c9cede';
-    const away = road.station - v.x;
-    ctx.fillText(road.pit ? (road.pit.phase === 'fill' ? 'FILLING UP' : 'PIT STOP')
-      : away > 0 ? 'STATION ' + (away < 1000 ? Math.round(away / 10) * 10 + ' m' : (away / 1000).toFixed(1) + ' km') : 'FUEL', 84, 35.5);
-    ctx.textAlign = 'right';
-    ctx.fillStyle = color;
-    ctx.fillText(Math.round(f * 100) + '%', 198, 35.5);
+  // Litres put in on this visit.
+  function litres(R) {
+    const road = R.road, p = road.pit;
+    if (p && (p.phase === 'in' || p.phase === 'plug')) return 0;
+    const from = (p || road.filled).from;
+    return Math.max(0, ((p ? road.fuel : 1) - from) * (TANK[R.me.build.carId] || 60));
+  }
+
+  /* The hose from the pump into your car, drawn over both once the car is: `R.me.pose` is how it was drawn. */
+  function hose(R, ctx) {
+    const road = R.road, p = road && road.pit, at = road && road.box;
+    if (!p || !at || !R.me.pose || (p.phase !== 'plug' && p.phase !== 'fill' && p.phase !== 'unplug')) return;
+    const on = (pt) => ({ x: at.x + pt[0] * at.k, y: at.y + pt[1] * at.k });
+    const pump = on(STATION.hose), holder = on(STATION.holder), filler = RENDER.filler(R.me.build, R.me.pose);
+    const s = R.view.s / 0.36, t = p.phase === 'plug' ? Math.min(1, p.t / PLUG) : p.phase === 'unplug' ? 1 - Math.min(1, p.t / UNPLUG) : 1;
+    const u = t * t * (3 - 2 * t); // eases away from the pump and into the car
+    // The nozzle's spout: pointing back into its holder, or down into the filler.
+    const angle = -2.05 + (0.75 + 2.05) * u;
+    const tip = { x: holder.x + (filler.x - holder.x) * u, y: holder.y + (filler.y - holder.y) * u - Math.sin(u * Math.PI) * 16 * s };
+    const grip = { x: tip.x - Math.cos(angle) * 21 * s, y: tip.y - Math.sin(angle) * 21 * s };
+
+    // The filler cap stands open.
+    if (u > 0.6) {
+      ctx.fillStyle = '#08080b';
+      ctx.beginPath(); ctx.arc(filler.x, filler.y, 3.6 * s, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#d5d9e2'; ctx.lineWidth = 1.2 * s; ctx.stroke();
+    }
+
+    // The hose sags between the pump and the back of the nozzle.
+    const curve = () => {
+      ctx.beginPath();
+      ctx.moveTo(pump.x, pump.y);
+      ctx.bezierCurveTo(pump.x + 12 * s, pump.y + 36 * s, grip.x - 26 * s, grip.y + 30 * s, grip.x, grip.y);
+    };
+    ctx.lineCap = 'round';
+    curve(); ctx.strokeStyle = '#06070a'; ctx.lineWidth = 4.6 * s; ctx.stroke();
+    curve(); ctx.strokeStyle = '#262a35'; ctx.lineWidth = 2.6 * s; ctx.stroke();
+    if (p.phase === 'fill') {
+      // Fuel on its way.
+      ctx.setLineDash([4 * s, 9 * s]);
+      ctx.lineDashOffset = -R.t * 52 * s;
+      curve(); ctx.strokeStyle = 'rgba(255,193,77,.85)'; ctx.lineWidth = 1.5 * s; ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // The nozzle: spout, green body, trigger guard and the hose coupling.
+    ctx.save();
+    ctx.translate(tip.x, tip.y);
+    ctx.rotate(angle);
+    ctx.scale(s, s);
+    ctx.strokeStyle = '#06070a'; ctx.lineWidth = 4.2;
+    ctx.beginPath(); ctx.moveTo(-10, 0); ctx.lineTo(1, 0); ctx.stroke();
+    ctx.strokeStyle = '#cfd5de'; ctx.lineWidth = 2.2;
+    ctx.stroke();
+    ctx.strokeStyle = '#06070a'; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(-19, 3); ctx.quadraticCurveTo(-15, 11, -10, 3.5); ctx.stroke();
+    ctx.fillStyle = '#23b14d';
+    ctx.beginPath();
+    ctx.moveTo(-21, -3.6); ctx.lineTo(-13, -4.6); ctx.lineTo(-8.5, -2.2); ctx.lineTo(-8.5, 2.2); ctx.lineTo(-13, 3.6); ctx.lineTo(-21, 3.6);
+    ctx.closePath(); ctx.fill(); ctx.lineWidth = 1.2; ctx.stroke();
+    ctx.fillStyle = '#7de89a'; ctx.fillRect(-19, -2.8, 8, 1.2);
+    ctx.fillStyle = '#aab1bd'; ctx.fillRect(-24, -3, 3.4, 6); ctx.strokeRect(-24, -3, 3.4, 6);
+    ctx.restore();
+    ctx.lineCap = 'butt';
+  }
+
+  // The pump you are filling at, slid in from the right, with the litres, the price and the tank live.
+  function pumpScreen(R, ctx) {
+    const road = R.road, p = road.pit, src = G.ART.get('pump');
+    if (R.mode !== 'cruise' || !src) return false;
+    const near = p && (p.phase !== 'in' || pumpStop(R) - R.me.v.x < 14);
+    // It stays up with the final figures for a moment after you have pulled away.
+    const want = near || (!p && road.filled && R.t - road.filled.at < 0.6) ? 1 : 0;
+    const view = road.pumpView || (road.pumpView = { shown: 0, t: R.t });
+    view.shown += (want - view.shown) * Math.min(1, (R.t - view.t) * 9);
+    view.t = R.t;
+    if (view.shown < 0.01) return false;
+    const k = PUMP.tall / src.height, w = src.width * k;
+    const x = R.W - 14 - w * view.shown + (1 - view.shown) * 20, y = 4;
+    ctx.drawImage(G.ART.fitted('pump', Math.round(w * R.res), Math.round(PUMP.tall * R.res)), x, y, w, PUMP.tall);
+
+    const fill = p || road.filled, v = R.me.v;
+    const tank = TANK[R.me.build.carId] || 60, price = tankPrice(v.spec);
+    const [x0, y0, x1, y1] = PUMP.screen;
+    const sx = x + x0 * k, sy = y + y0 * k, sw = (x1 - x0) * k, sh = (y1 - y0) * k;
+    const text = (str, at, row, size, color, align = 'left') => {
+      ctx.textAlign = align;
+      ctx.fillStyle = color;
+      ctx.font = `800 ${size}px "Saira Condensed", sans-serif`;
+      ctx.fillText(str, at, sy + row);
+    };
+    const full = road.fuel >= 0.999 && !!p;
+    const level = road.fuel > 0.5 ? '#2ee6a0' : road.fuel > 0.25 ? '#ffc53d' : '#ff5a68';
+    text('LITRES', sx + 7, 11, 9, '#8fa0bd');
+    text('PRICE', sx + sw - 7, 11, 9, '#8fa0bd', 'right');
+    text(litres(R).toFixed(1), sx + 7, 29, 21, '#f4f8ff');
+    text('$' + Math.round(fill.cost), sx + sw - 7, 29, 21, '#ffd23f', 'right');
+    text('TANK', sx + 7, 42, 10, '#8fa0bd');
+    text(Math.round(road.fuel * 100) + '%', sx + sw - 7, 42, 12, level, 'right');
+    panel(ctx, sx + 7, sy + 45.5, sw - 14, 6, 'rgba(255,255,255,.14)');
+    panel(ctx, sx + 7, sy + 45.5, Math.max(6, (sw - 14) * road.fuel), 6, level);
+    text(full ? 'TANK FULL' : '$' + (price / tank).toFixed(2) + ' / L', sx + sw / 2, sh - 4, 10, full ? '#2ee6a0' : '#8fa0bd', 'center');
     ctx.textAlign = 'center';
+    return true;
+  }
+
+  // The fuel dial, with how far the next station is above it.
+  function fuelGauge(R, ctx) {
+    const road = R.road, v = R.me.v, f = road.fuel, { x, y, d } = R.pods.fuel;
+    const low = f < 0.25;
+    if (low && Math.floor(R.t * 3) % 2 === 0) {
+      ctx.fillStyle = RENDER.radial(ctx, x, y, d * 0.38, d * 0.72, [[0, 'rgba(255,40,60,.85)'], [1, 'rgba(255,40,60,0)']]);
+      ctx.fillRect(x - d, y - d, d * 2, d * 2);
+    }
+    G.GAUGES.small(ctx, 'fuel', x, y, d, f);
+    const away = road.station - v.x;
+    const note = road.pit ? (road.pit.phase === 'fill' ? 'FILLING UP' : 'PIT STOP')
+      : away > 0 ? 'STATION ' + (away < 1000 ? Math.round(away / 10) * 10 + ' m' : (away / 1000).toFixed(1) + ' km') : '';
+    if (!note) return;
+    ctx.font = '700 12px "Saira Condensed", sans-serif';
+    const w = Math.ceil(ctx.measureText(note).width) + 14, top = y - d / 2 - 18;
+    panel(ctx, x - w / 2, top, w, 16, 'rgba(8,10,18,.84)', low ? '#ff3348' : 'rgba(255,255,255,.2)');
+    ctx.textAlign = 'center';
+    ctx.fillStyle = low ? '#ff8b96' : '#dfe4f2';
+    ctx.fillText(note, x, top + 12);
   }
 
   function limitSign(ctx, x, y, over, mph) {
@@ -848,10 +1040,12 @@
     warnings(R, ctx);
     if (R.mode !== 'cruise') return;
     fuelGauge(R, ctx);
-    limitSign(ctx, cx + 148, 24, v.v > LIMIT, R.save.units === 'mph');
+    const pumping = pumpScreen(R, ctx);
+    // While you fill up, the pump has that corner to itself.
+    if (!pumping) limitSign(ctx, cx + 148, 24, v.v > LIMIT, R.save.units === 'mph');
     ctx.textAlign = 'center';
     // The radar's patience, running out.
-    if (!road.chase && road.speeding > 0.15) {
+    if (!pumping && !road.chase && road.speeding > 0.15) {
       ctx.font = '800 11px "Saira Condensed", sans-serif';
       ctx.fillStyle = Math.floor(R.t * 5) % 2 ? '#ff3348' : '#ffffff';
       ctx.fillText('SPEEDING', cx + 148, 50);
@@ -912,5 +1106,5 @@
     return { level: 1 / (1 + near / 34), yelp: near < 15 };
   }
 
-  G.HIGHWAY = { setup, step, coast, dodge, offer, challenge, pit, pitOffer, roadside, entries, veil, tags, hud, overlay, siren, LANES, LIMIT };
+  G.HIGHWAY = { setup, step, coast, dodge, offer, challenge, pit, pitOffer, tap, roadside, hose, entries, veil, tags, hud, overlay, siren, LANES, LIMIT };
 })(window.G = window.G || {});

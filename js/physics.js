@@ -10,12 +10,14 @@
 
   const ATM = 1.013; // bar
   const WARM = 88, HOT = 108, COOKING = 115; // coolant, °C
+  // Braking, m/s²: strong on every car, and stronger still on stickier tyres.
+  const braking = (s) => 15 * clamp(s.mu, 0.9, 1.15);
   // Per turbo on petrol: the power its compressor can feed, and the rpm a 2 litre needs to get it on boost.
   const FLOW = { 50: 450, 62: 700, 70: 900, 80: 1150, 90: 1450, 100: 1800 };
   const SPOOL = [[30, 2300], [50, 3000], [62, 3600], [70, 4300], [80, 5100], [90, 5900], [100, 6800]];
   const KIT_MM = { single: 62, twin: 50, compound: 80 };
 
-  const newBuild = (carId) => ({ carId, engineId: DATA.CAR[carId].engine, parts: {}, tune: {}, paint: DATA.CAR[carId].color, rim: '', finish: 'gloss', wing: -1, glow: '' });
+  const newBuild = (carId) => ({ carId, engineId: DATA.CAR[carId].engine, parts: {}, tune: {}, paint: DATA.CAR[carId].color, rim: '', finish: 'gloss', glow: '' });
   const lvl = (b, id) => b.parts[id] || 0;
 
   const factoryType = (eng) => (eng.asp === 'na' ? 'na' : eng.asp === 'sc' ? 'sc' : eng.turbos > 1 ? 'twin' : 'single');
@@ -391,7 +393,7 @@
     coast(dt, brake) {
       const s = this.spec;
       const drag = 0.5 * 1.2 * s.cda * this.v * this.v + (this.v > 0.1 ? 0.013 * s.kg * 9.81 : 0);
-      this.v = Math.max(0, this.v - (drag / s.kg + (brake ? 10 * Math.min(1, s.mu) : 0)) * dt);
+      this.v = Math.max(0, this.v - (drag / s.kg + (brake ? braking(s) : 0)) * dt);
       this.travel(dt);
       this.spin = Math.max(0, this.spin - 6000 * dt);
     }
@@ -567,7 +569,7 @@
       const drag = 0.5 * 1.2 * s.cda * this.v * this.v + (this.v > 0.1 ? 0.013 * s.kg * 9.81 : 0);
       const inertia = s.kg * (1.04 + 0.0018 * ratio * ratio / s.revRate);
       let a = (force - drag) / inertia;
-      if (input.brake) a -= 10 * Math.min(1, s.mu);
+      if (input.brake) a -= braking(s);
       this.v = Math.max(0, this.v + a * dt);
       this.travel(dt);
       this.updateBoost(dt, this.shiftT > 0 ? gas * 0.4 : gas);
@@ -745,7 +747,7 @@
       this.spec = spec;
       this.start = 2000;
       this.rpm = IDLE; this.boost = 0; this.stress = 0; this.blown = false;
-      this.hp = 0; this.tq = 0; this.peakHp = 0; this.peakTq = 0; this.peakHpRpm = 0; this.peakTqRpm = 0;
+      this.hp = 0; this.tq = 0; this.peakHp = 0; this.peakTq = 0; this.peakHpRpm = 0; this.peakTqRpm = 0; this.tqMark = 0;
       this.points = []; this.pulling = false; this.done = false; this.limiter = false;
       this.nos = spec.nosTime; this.nosOn = false;
       this.previous = null; // the run before this one, for comparison
@@ -773,7 +775,7 @@
             this.rpm = this.start;
             this.pulling = true; this.done = false;
             if (this.points.length > 20) this.previous = { points: this.points, peakHp: this.peakHp, peakTq: this.peakTq };
-            this.points = []; this.peakHp = 0; this.peakTq = 0; this.stress = 0; this.nos = s.nosTime;
+            this.points = []; this.peakHp = 0; this.peakTq = 0; this.tqMark = 0; this.stress = 0; this.nos = s.nosTime;
             this.temp = Math.min(this.temp, 100); // the shop fan gets it most of the way back
           }
         } else if (!this.done) {
@@ -794,10 +796,15 @@
           }
           this.tq = torque;
           this.hp = (torque * this.rpm) / NM_HP;
-          if (!this.limiter) this.points.push([this.rpm, this.hp, this.tq]);
-          if (this.hp > this.peakHp) { this.peakHp = this.hp; this.peakHpRpm = this.rpm; }
-          // The rpm only moves for a real gain, so a flat torque plateau reports where it starts.
-          if (this.tq > this.peakTq) { if (this.tq > this.peakTq * 1.002) this.peakTqRpm = this.rpm; this.peakTq = this.tq; }
+          if (!this.limiter) {
+            // Peaks are read off the pull itself, not off the limiter bouncing after it.
+            this.points.push([this.rpm, this.hp, this.tq]);
+            if (this.hp > this.peakHp) { this.peakHp = this.hp; this.peakHpRpm = this.rpm; }
+            // The rpm only moves for a real gain, so a flat torque plateau reports where it starts. The gain
+            // is counted from the last move, or a slowly climbing curve would never move it at all.
+            if (this.tq > this.tqMark * 1.002) { this.tqMark = this.tq; this.peakTqRpm = this.rpm; }
+            this.peakTq = Math.max(this.peakTq, this.tq);
+          }
           // Same rule as on the road: over the internals' rating, the engine is on borrowed time.
           const over = s.load > 1 && this.rpm > s.tqRpm * 0.8 ? s.load - 1
             : this.nosOn && s.hp + s.nosHp > s.strength ? (s.hp + s.nosHp) / s.strength - 1 : 0;

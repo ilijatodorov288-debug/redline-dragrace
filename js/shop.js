@@ -1,6 +1,7 @@
 /*
  * The parts shop: tap something in the room to open its department, tap a part for its card. Buying
- * puts a part on your shelf; it goes on the car when you drag it onto the engine.
+ * puts a part on your shelf; it goes on the car when you drag it onto the engine. Tap Mia, who runs
+ * the place, and she explains what every part is for.
  */
 (function (G) {
   'use strict';
@@ -25,7 +26,7 @@
     rims: { tag: 'Rims', act: 'shopstyle', arg: 'wheels' },
     body: { tag: 'Body kits', act: 'shopstyle', arg: 'kits' },
     paint: { tag: 'Paint', act: 'shopstyle', arg: 'paint' },
-    chat: { tag: '', act: 'chat', arg: '', name: 'Talk to Dee' },
+    mia: { tag: 'Ask Mia', act: 'mia', arg: '', name: 'Ask Mia about the parts' },
   };
   const deptOf = (partId) => Object.keys(DEPTS).find((k) => (DEPTS[k].ids || []).includes(partId)) || null;
   const SHORT = {
@@ -155,6 +156,95 @@
       <button class="x" data-act="deptclose" aria-label="Close">✕</button></div></div>`;
   }
 
+  // ---------- Mia's parts guide ----------
+  // What each part is for, in a line.
+  const WHAT = {
+    intake: 'Lets the engine breathe. Cheap, easy power.',
+    throttle: 'A bigger door for air: sharper pedal, a bit more power.',
+    manifold: 'Shares the air between the cylinders. More power.',
+    headers: 'Pull the burnt gas out faster: more power.',
+    exhaust: 'Bigger pipes: more power and a louder note.',
+    muffler: 'Changes the sound. Delete it for loud pops.',
+    induction: 'How air gets in. A turbo or supercharger forces in more.',
+    turbo: 'Small wakes up early. Big makes more, but later.',
+    blower: 'A belt-driven pump: boost from low revs, no waiting.',
+    wastegate: 'Holds the boost where you set it. Bigger holds more.',
+    bov: 'Lets trapped boost out when you lift. Pssh!',
+    intercooler: 'Cools the boost: more power, less knock.',
+    fueltype: 'Better fuel resists knock. E85 and methanol need a tuned ECU.',
+    fuel: 'Pump and injectors. They cap how much power you can feed.',
+    ecu: 'The brain. More boost, launch control, pops and anti-lag.',
+    ignition: 'A stronger spark, so big boost cannot blow it out.',
+    pistons: 'Take the bang. Stronger ones survive more power.',
+    rods: 'Join pistons to crank. Upgrade them with the pistons.',
+    crank: 'Turns up-and-down into spin. Stronger, and revs freer.',
+    block: 'The engine itself. Bigger bore or stroke, more torque.',
+    head: 'Moves air in and out better: more power.',
+    cams: 'Hold the valves open longer: top-end power, lumpy idle.',
+    valves: 'Lets the engine rev higher without breaking.',
+    gasket: 'Keeps the head sealed. Matters once you run boost.',
+    radiator: 'The main thing that stops it cooking.',
+    oilcooler: 'Takes heat out of the oil.',
+    waterinj: 'A mist into the intake: cooler, less knock.',
+    nitrous: 'A bottle of instant power while you hold NOS.',
+    gearset: 'How many gears: 4 for drags, 7 or 8 to stay on the power.',
+    gearbox: 'How fast each gear change goes.',
+    clutch: 'Holds the torque so it does not slip.',
+    flywheel: 'A lighter one lets the engine rev quicker.',
+    awd: 'Drives all four wheels: big launches, more weight.',
+    susp: 'More grip off the line, and the car sits lower.',
+    weight: 'Less weight: quicker everywhere, no power needed.',
+    tires: 'Grip. Less wheelspin and better launches.',
+  };
+  // A rotary's parts go by their own names, and do their own jobs.
+  const ROTARY_WHAT = {
+    pistons: 'The rotary\u2019s pistons. Stronger ones take more.',
+    rods: 'Keep the rotors in step. Upgrade both.',
+    crank: 'The rotary\u2019s crank: turns the rotors into spin.',
+    block: 'Wider or stroked housings make more torque.',
+    head: 'Bigger ports breathe in better: more power.',
+    cams: 'Bigger ports: top-end power and that brap idle.',
+    valves: 'Seal each rotor tip, and let it rev higher.',
+    gasket: 'Keep the coolant in. Matters once you run boost.',
+  };
+  const GUIDE = [
+    { tab: 'Hi', say: 'Hey, I\u2019m Mia, and this is my shop. Tap Next and I\u2019ll tell you what every part is for, quick. Tap any part to see it.', steps: ['Buy a part from me.', 'Drag it onto the engine in the Workshop.', 'See what it made on the Dyno.'] },
+    { tab: 'Intake', say: 'Start here: let the engine breathe.', ids: DEPTS.intake.ids },
+    { tab: 'Exhaust', say: 'What goes in has to get out.', ids: DEPTS.exhaust.ids },
+    { tab: 'Turbo', say: 'Boost is the big power. It wants fuel and cooling with it.', ids: DEPTS.boost.ids },
+    { tab: 'Fuel', say: 'More air needs more fuel, or it knocks itself to bits.', ids: DEPTS.fuel.ids },
+    { tab: 'ECU', say: 'The electronics run the show.', ids: DEPTS.ecu.ids },
+    { tab: 'Engine', say: 'The insides. Strong ones stop it blowing up.', ids: DEPTS.engine.ids },
+    { tab: 'Cooling', say: 'Heat kills engines. Keep yours cool.', ids: DEPTS.cooling.ids },
+    { tab: 'Nitrous', say: 'For when you want it all, right now.', ids: DEPTS.nitrous.ids },
+    { tab: 'Gearbox', say: 'This gets the power to the wheels.', ids: DEPTS.drive.ids },
+    { tab: 'Grip', say: 'Power is nothing if the tires just spin.', ids: [...DEPTS.tires.ids, ...DEPTS.susp.ids, ...DEPTS.weight.ids] },
+    { tab: 'Swaps', say: 'Want a whole different engine? I keep them in the crate by the counter. Rims, body kits and paint are for looks only.', engines: true },
+  ];
+
+  // One part in the guide: its picture, its name and what it is for. Tapping it brings up its card.
+  function lesson(id, o) {
+    const part = DATA.partFor(DATA.PART[id], o.car.build.engineId), rotary = part !== DATA.PART[id];
+    const shown = forSale(part, o.car).find((c) => c.n === firstNew(part, o.car));
+    return `<button class="lesson" data-act="miapart" data-id="${id}"><canvas data-icon="${id}:${shown.icon}"></canvas><span><b>${rotary && part.name !== DATA.PART[id].name ? part.name : SHORT[id]}</b><small>${(rotary && ROTARY_WHAT[id]) || WHAT[id]}</small></span></button>`;
+  }
+
+  function guide(o) {
+    const at = Math.max(0, Math.min(GUIDE.length - 1, o.sel.guide)), page = GUIDE[at], last = at === GUIDE.length - 1;
+    const ids = page.ids || [];
+    return `<div class="buywrap" data-act="miaclose"><div class="miacard" data-act="noop">
+      <div class="miaface"><canvas data-mia></canvas><b>Mia</b></div>
+      <div class="miabody">
+        <h3>Mia\u2019s parts guide<em>${at + 1}/${GUIDE.length}</em></h3>
+        <nav>${GUIDE.map((p, i) => `<button class="${i === at ? 'on' : ''}" data-act="miapage" data-id="${i}">${p.tab}</button>`).join('')}</nav>
+        <p>${page.say}</p>${page.steps ? `<ol>${page.steps.map((s) => `<li>${s}</li>`).join('')}</ol>` : ''}
+        <div class="lessons ${ids.length < 4 ? 'one' : ''}">${ids.map((id) => lesson(id, o)).join('')}${page.engines ? '<button class="tbtn" data-act="shopcat" data-id="engines">See the engines</button>' : ''}</div>
+        <div class="trow">${at ? `<button class="tbtn light" data-act="miapage" data-id="${at - 1}">\u2039 Back</button>` : '<span></span>'}<button class="tbtn" data-act="${last ? 'miaclose' : 'miapage'}" data-id="${at + 1}">${last ? 'Done' : 'Next \u203a'}</button></div>
+      </div>
+      <button class="tx" data-act="miaclose" aria-label="Close">\u2715</button>
+    </div></div>`;
+  }
+
   // The buttons over the drawing of the room, each with its name hanging under it.
   function hotspots(at, wide) {
     const pc = (v, of) => ((v / of) * 100).toFixed(2) + '%';
@@ -165,8 +255,9 @@
   }
 
   /*
-   * o: { car, spec, cash, width, sel: {cat, dept, part, level, say}, quarter(build) }
-   * cat is 'engines' for the engine wall, anything else for the shop floor.
+   * o: { car, spec, cash, width, sel: {cat, dept, part, level, say, guide}, quarter(build) }
+   * cat is 'engines' for the engine wall, anything else for the shop floor. guide is the page Mia's
+   * parts guide is open at, if it is open.
    */
   function markup(o) {
     const { sel } = o;
@@ -182,9 +273,9 @@
     return `<div class="store">
       <canvas class="room" data-room="floor"></canvas>
       ${hotspots(at, wide)}
-      <p class="say" style="left:${((at.say.x / wide) * 100).toFixed(2)}%;top:${((at.say.y / SHOPSCENE.H) * 100).toFixed(2)}%">${sel.say || 'Tap what you need.'}</p>
-      ${deptPanel(o)}${card(o)}</div>`;
+      <p class="say" style="left:${((at.say.x / wide) * 100).toFixed(2)}%;top:${((at.say.y / SHOPSCENE.H) * 100).toFixed(2)}%">${sel.say || 'Tap what you need, or ask me.'}</p>
+      ${deptPanel(o)}${card(o)}${Number.isInteger(sel.guide) ? guide(o) : ''}</div>`;
   }
 
-  G.SHOP = { markup, partMenu, engineMenu, engineCost, hasEngine, hasPart, firstNew, deptOf, DEPTS };
+  G.SHOP = { markup, partMenu, engineMenu, engineCost, hasEngine, hasPart, firstNew, deptOf, DEPTS, GUIDE, WHAT };
 })(window.G);

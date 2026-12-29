@@ -13,7 +13,7 @@ window.sheet = (list, cols, look) => {
     const car = G.DATA.CAR[id];
     const px = (i % cols) * cw, py = Math.floor(i / cols) * ch;
     const geo = G.GEO[id], s = (cw - 20) / 540;
-    G.RENDER.drawCar(x, { carId: id, paint: car ? car.color : '#8a93a5', parts: {}, wing: -1, ...look }, { x: px + (cw - geo.L * s) / 2, ground: py + ch - 14, s, spin: 0.3 });
+    G.RENDER.drawCar(x, { carId: id, paint: car ? car.color : '#8a93a5', parts: {}, ...look }, { x: px + (cw - geo.L * s) / 2, ground: py + ch - 14, s, spin: 0.3 });
     x.fillStyle = '#000'; x.font = '14px sans-serif'; x.fillText(car ? car.name : id, px + 8, py + 16);
   });
 };

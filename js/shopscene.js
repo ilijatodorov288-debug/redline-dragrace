@@ -1,12 +1,13 @@
 /*
  * The parts shop, drawn at the screen's own resolution: slat wall under strip lights, the glass doors
- * with your car parked outside, Dee at the counter, the parts hanging on the wall and the display stand.
+ * with your car parked outside, you on the mat, Mia at the counter, the parts hanging on the wall and the
+ * display stand.
  * The things you can tap are page buttons laid over the drawing, at the positions layout() gives.
  * Everything is measured in units of two page pixels, on a room 172 units high and as wide as the screen.
  */
 (function (G) {
   'use strict';
-  const { RENDER, PEOPLE, ENGKIT: K, ICONS } = G;
+  const { RENDER, HERO, ENGKIT: K, ICONS } = G;
   const { linear, radial, tone } = RENDER;
   const { TAU, rr, paint, dot, tube } = K;
 
@@ -489,12 +490,14 @@
     c.restore();
   }
 
-  // Three tyres standing in their rack.
+  // Tyres standing in their rack: the race and drag tyres once their pictures are in, plain ones till then.
   function rack(c, x, y) {
     const red = (rx, rw) => across(c, rx, rw, [[0, '#7c0c15'], [0.35, '#f24a55'], [1, '#7c0c15']]);
     for (const px of [x, x + 33]) box(c, px, y, 2.4, 29, 0.8, red(px, 2.4), '#3d0509', 0.35);
     box(c, x, y + 1.2, 35.4, 2, 0.8, down(c, y + 1.2, 2, [[0, '#f24a55'], [1, '#7c0c15']]));
-    for (let i = 0; i < 3; i++) {
+    const race = G.ART.get('tyre-race'), drag = G.ART.get('tyre-drag'), real = race && drag;
+    if (real) [race, drag].forEach((img, i) => c.drawImage(img, x + 1.4 + i * 13.4, y + 4.2, 19.2, 19.2));
+    for (let i = 0; i < 3 && !real; i++) {
       const tx = x + 3 + i * 10.1;
       box(c, tx, y + 3.4, 9.4, 21, 3.4, across(c, tx, 9.4, [[0, '#08090b'], [0.3, '#3d4049'], [0.6, '#23252c'], [1, '#060709']]), '#030304', 0.45);
       for (const gx of [3.1, 6.3]) stroke(c, [[tx + gx, y + 4.4], [tx + gx, y + 23.4]], '#050607', 0.75);
@@ -674,7 +677,7 @@
       lamps: [44, Math.round((cx1 + cx2) / 2), standX + 30],
       say: { x: 24, y: 31 },
       spots: {
-        ecu: [4, 11, 26, 24], nitrous: [2, 44, 19, 42], chat: [24, 46, 44, 50],
+        ecu: [4, 11, 26, 24], nitrous: [2, 44, 19, 42], mia: [24, 48, 43, 49],
         cooling: [4, 117, 46, 17], fuel: [77, 116, 24, 34], swap: [0, 138, 54, 34],
         drive: [cx1 - 13, 12, 26, 29], exhaust: [cx2 - 14, 12, 30, 29],
         rims: [cx1 - 13, 46, 26, 34], susp: [cx2 - 14, 46, 29, 34],
@@ -687,7 +690,7 @@
     };
   }
 
-  // Everything behind Dee that never moves.
+  // Everything behind Mia that never moves.
   function backdrop(c, w, build, sheet) {
     const p = layout(w), sx = p.standX;
     slats(c, w, FLOOR, p.lamps);
@@ -721,10 +724,28 @@
     ], 2.8, 2.2);
   }
 
-  // The counter and what stands about it, which Dee is behind.
+  // The counter and what stands about it, which Mia is behind.
   function foreground(c, sheet) {
     counter(c);
     cast(c, sheet, [(g) => crate(g, 2, 140), (g) => jerryCan(g, 79.6, 120.6)], 3.6, 2);
+  }
+
+  // Where Mia's picture stands, in units. Its lower edge is behind the worktop.
+  const MIA = { x: 45, top: 52, tall: 48 };
+
+  // She breathes, nods along while she talks and hops at a sale.
+  function mia(c, o) {
+    const source = G.ART.get('mia');
+    if (!source) return;
+    const m = c.getTransform();
+    const h = Math.round(MIA.tall * m.d), w = Math.round((h * source.width) / source.height);
+    const breath = (1 - Math.cos(o.t * 1.65)) / 2;
+    const dip = (o.talking ? Math.abs(Math.sin(o.t * 9)) * 0.6 : 0) - (o.happy ? Math.abs(Math.sin(o.t * 7)) * 1.5 : 0);
+    const tall = Math.round(h * (1 + breath * 0.012));
+    c.save();
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.drawImage(G.ART.fitted('mia', w, h), Math.round(m.a * MIA.x + m.e - w / 2), Math.round(m.d * (MIA.top + MIA.tall + dip) + m.f) - tall, w, tall);
+    c.restore();
   }
 
   // Backs a canvas with real screen pixels and leaves its context drawing in units.
@@ -743,7 +764,7 @@
   let kept = null;
   function layers(c, w, build) {
     const { width, height } = c.canvas;
-    const key = [width, height, w, build && JSON.stringify([build.carId, RENDER.lookOf(build)])].join();
+    const key = [width, height, w, !!G.ART.get('tyre-drag'), build && JSON.stringify([build.carId, RENDER.lookOf(build)])].join();
     const fonts = !document.fonts || document.fonts.status === 'loaded';
     if (kept && kept.key === key && (kept.fonts || !fonts)) return kept;
     const sheet = RENDER.canvas(width, height);
@@ -759,7 +780,7 @@
   }
 
   /*
-   * Runs the shop floor on a canvas as wide as the element. `state()` says what Dee is doing.
+   * Runs the shop floor on a canvas as wide as the element. `state()` says what Mia is doing.
    * Returns a stop.
    */
   function play(canvas, build, state) {
@@ -777,9 +798,10 @@
       whole(still.back);
       passing(c, p.win, o.t);
       panes(c, p.win);
-      glow(c, p.door.x + 25, 152, 17, 4, '6,6,12', 0.6);
-      PEOPLE.draw(c, p.door.x + 9, 94.6, 0.262, { who: 'shopper', pose: 'rest', t: o.t + 1.3, look: Math.sin(o.t * 0.4) > 0 ? -1 : 0 });
-      PEOPLE.draw(c, 18, 43, 0.45, { who: 'dee', pose: o.pose, t: o.t, talking: o.talking, happy: o.happy, legs: false, look: Math.sin(o.t * 0.7) > 0.6 ? -1 : 0 });
+      glow(c, p.door.x + 25, 152, 21, 4.8, '6,6,12', 0.6);
+      // As tall as Mia: their heads are level.
+      HERO.draw(c, p.door.x + 25, 154, 104, o.t);
+      mia(c, o);
       whole(still.front);
       till(c, o.t);
     };

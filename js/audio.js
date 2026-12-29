@@ -687,6 +687,9 @@
     },
     cash: () => { tone(880, 0.09, 'square', 0.08); tone(1320, 0.16, 'square', 0.08, 0.08); },
     click: () => tone(660, 0.04, 'square', 0.05),
+    // A fuel nozzle going in or coming out, and fuel gurgling down the hose.
+    nozzle: () => { tone(190, 0.06, 'square', 0.14); burst('bandpass', 2600, 1500, 0.05, 0.3, 0.02); },
+    glug: () => burst('bandpass', 420 + Math.random() * 320, 950, 0.16, 0.13),
     near: () => burst('bandpass', 700, 2400, 0.18, 0.3),
     // Fitting a part: a few turns of a ratchet and a seat.
     wrench: () => {
