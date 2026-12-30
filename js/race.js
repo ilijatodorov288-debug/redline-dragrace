@@ -15,7 +15,7 @@
   // smaller one; the highway a smaller one still, so it stays under the nearest lane.
   const dashWidth = (W, drag) => Math.round(drag ? Math.max(294, Math.min(330, W * 0.42)) : Math.max(264, Math.min(280, W * 0.36)));
   // These carry the engine behind the seats, so that is where they smoke from.
-  const REAR_ENGINE = ['gt3', 'aventador', 'chiron'];
+  const REAR_ENGINE = ['z06', 'gt3', 'f458', 'aventador', 'chiron'];
   const rand = (a, b) => a + Math.random() * (b - a);
   // The distances a drag run is timed over, however far you choose to go.
   const MARKS = [[201, '1/8 mile'], [402, '1/4 mile'], [804, '1/2 mile'], [1609, '1 mile']];
