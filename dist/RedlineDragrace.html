@@ -17517,7 +17517,7 @@ if (typeof module === 'object') module.exports = require('./physics.js');
   const NAV = [['garage', 'Garage'], ['dealer', 'Dealer'], ['shop', 'Shop'], ['bench', 'Engine'], ['build', 'Workshop'], ['tune', 'Tuning'], ['dyno', 'Dyno'], ['paint', 'Style'], ['race', 'Race']];
 
   // ---------- state ----------
-  const fresh = () => ({ v: 2, ts: 0, cash: START_CASH, xp: 0, crateXp: 0, crates: { street: 1, pro: 0, legend: 0 }, cup: null, trophies: [], cars: [], current: null, beaten: [], pinks: [], units: 'kmh', box: 'auto', volume: 0.8, scene: 'strip', traffic: 'light', dash: 'color', best: {}, top: 0, sprint: { kmh: 0, mph: 0 }, cruiseBest: 0, tut: 0, mia: false, art: 3 });
+  const fresh = () => ({ v: 2, ts: 0, cash: START_CASH, xp: 0, crateXp: 0, crates: { street: 1, pro: 0, legend: 0 }, cup: null, trophies: [], cars: [], current: null, beaten: [], pinks: [], units: 'kmh', box: 'auto', volume: 0.8, scene: 'strip', traffic: 'light', dash: 'color', best: {}, top: 0, sprint: { kmh: 0, mph: 0 }, cruiseBest: 0, tut: 0, mia: false, art: 4 });
   let save = fresh();
   let view = { screen: 'garage', tab: 'induction', peek: false, styleTab: 'paint', meters: 402, kind: 'drag', cls: null, shop: { cat: 'floor', part: null, level: null }, menu: null, crate: null, result: null, confirm: null, settings: false, credits: false, cars: false, dealer: null, tuneTab: 'engine', compare: 'before', look: {}, part: 'front', swapPage: 0, trial: null, last: null };
   let cloudDoc = null, cloudReady = false, writing = false, dirty = false, idleSound = null;
@@ -17578,12 +17578,13 @@ if (typeof module === 'object') module.exports = require('./physics.js');
     }, 0);
   }
 
-  // The kits were drawn anew with art 3, in another order. One that lives on keeps its owner under its new
+  // The kits were drawn anew with art 4, in another order. One that lives on keeps its owner under its new
   // number; what was paid for a kit, part or material that has gone goes back into the wallet.
   const KITS_BEFORE = {
     aventador: ['OEM+', 'Street', 'JDM', 'Race', 'Widebody', 'Drag'],
     chiron: ['JDM', 'Race', 'Widebody', 'OEM+', 'Drag', 'Street'],
     f458: ['JDM', 'Race', 'Widebody', 'Drag', 'Street'],
+    gt3: ['OEM+', 'Street', 'JDM', 'Race', 'Widebody', 'Drag'],
   };
   const KIT_PRICE = { 'OEM+': 5000, Street: 7500, JDM: 15000, Race: 18000, Widebody: 22000, Drag: 12000 };
   function renumberKits(c) {
@@ -17665,7 +17666,7 @@ if (typeof module === 'object') module.exports = require('./physics.js');
     out.cash = num(s.cash, 0, 1e12, START_CASH);
     if (s.unlimited === true) { out.unlimited = true; out.cash = ENDLESS; }
     out.xp = num(s.xp, 0, 1e9, 0);
-    const moved = (Array.isArray(s.cars) ? s.cars : []).map((c) => (s.art >= 3 ? { car: c, back: 0 } : renumberKits(c)));
+    const moved = (Array.isArray(s.cars) ? s.cars : []).map((c) => (s.art >= 4 ? { car: c, back: 0 } : renumberKits(c)));
     const cars = moved.map((m) => m.car);
     if (!out.unlimited) out.cash += moved.reduce((sum, m) => sum + m.back, 0);
     out.cars = (s.v >= 2 ? cars : cars.map(upgradeCar)).map(cleanCar).filter(Boolean);
