@@ -44,7 +44,7 @@
     ride: Object.assign({ label: 'Ride height' }, names([[0, 'Stock', 0], [1, 'Lowered', 500], [2, 'Slammed', 900], [3, 'Dumped', 1400]])),
   };
   // The order photo kits are offered in, the same for every car that has them.
-  const KIT_ORDER = ['Street', 'Race', 'Widebody', 'Drag'];
+  const KIT_ORDER = ['Street', 'Race', 'Rally', 'Widebody', 'Drag'];
   const STYLE_TABS = [
     ['paint', 'Paint', ['paint', 'finish']],
     ['kits', 'Kits', []],
@@ -529,7 +529,6 @@
 
   function kitCards(car, shown) {
     const carId = car.build.carId;
-    if (!G.PHOTO.kits(carId).length) return '<p class="partnote">No body kits for this car. Kits are made for the Colossus, the Tormenta and the Fiamma.</p>';
     const tile = (k, name, cost) => {
       const on = k ? shown.photoKit === k : !shown.photoKit && !Object.keys(shown.body || {}).length;
       return `<button class="tile part ${on ? 'on' : ''}" data-act="kit" data-id="${k}"><canvas data-kit="${k}"></canvas><span>${name}</span>${cost ? `<em>${money(cost)}</em>` : '<em class="have">Owned</em>'}</button>`;
@@ -1935,6 +1934,9 @@
     const repaint = () => { RENDER.clear(); GARAGE.clear(); if (!RACE.active && !drags.busy) render(); };
     if (!Object.values(G.GEO).filter((geo) => geo.photo).every(G.PHOTO.ready)) picture.then(repaint);
     G.PHOTO.loadKits().then(repaint);
+    // The parts a car wears arrive a moment after it is first drawn.
+    let landing = 0;
+    G.BODY.arrived = () => { clearTimeout(landing); landing = setTimeout(() => { GARAGE.clear(); if (!RACE.active && !drags.busy) render(); }, 60); };
     RIMS.load().then(repaint);
     // Scenery, station, pump and character.
     G.ART.load().then(repaint);

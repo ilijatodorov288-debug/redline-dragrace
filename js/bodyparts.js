@@ -70,15 +70,20 @@
   }
 
   // ---------- pictures ----------
-  const sheets = {}, weaves = {};
-  let loading = null;
-  const fetchAll = () => Promise.all([
-    ...Object.keys(index).map((car) => Promise.all([G.PHOTO.picture(`img/${G.BODY_DATA[car].file}-parts.webp`), G.PHOTO.picture(`img/${G.BODY_DATA[car].file}-parts-mask.png`)])
-      .then(([colour, mask]) => { sheets[car] = { colour, mask }; })),
-    ...[[CARBON, 'carbon'], [FORGED, 'forged']].map(([m, name]) => G.PHOTO.picture(`img/weave-${name}.png`).then((img) => { weaves[m] = img; })),
-  ]).catch((e) => console.warn('body parts not loaded:', e.message));
-  const load = () => (loading = loading || fetchAll());
-  const ready = (car) => !!sheets[car] && !!weaves[CARBON] && !!weaves[FORGED];
+  // A car's cut-outs are fetched the first time it wears one: all of them at once would fill a phone's memory.
+  const sheets = {}, weaves = {}, asked = {};
+  let cloths = null;
+  const fetchWeaves = () => Promise.all([[CARBON, 'carbon'], [FORGED, 'forged']].map(([m, name]) => G.PHOTO.picture(`img/weave-${name}.png`).then((img) => { weaves[m] = img; })));
+  function fetchCar(car) {
+    const { file, plain } = G.BODY_DATA[car];
+    cloths = cloths || fetchWeaves();
+    return Promise.all([G.PHOTO.picture(`img/${file}-parts.webp`), plain ? null : G.PHOTO.picture(`img/${file}-parts-mask.png`), cloths])
+      .then(([colour, mask]) => { sheets[car] = { colour, mask }; G.BODY.arrived(); })
+      .catch((e) => console.warn('body parts not loaded:', car, e.message));
+  }
+  const load = (car) => (asked[car] = asked[car] || fetchCar(car));
+  const loadAll = () => Promise.all(Object.keys(index).map(load));
+  const ready = (car) => !!sheets[car];
 
   const canvas = (w, h) => {
     const c = document.createElement('canvas');
@@ -95,7 +100,17 @@
     if (!kept) taken.set(row, (kept = {}));
     if (!kept[which]) {
       kept[which] = canvas(row.aw, row.ah);
-      kept[which].getContext('2d').drawImage(sheet[which], row.u, row.v, row.aw, row.ah, 0, 0, row.aw, row.ah);
+      const x = kept[which].getContext('2d');
+      x.drawImage(sheet[which] || sheet.colour, row.u, row.v, row.aw, row.ah, 0, 0, row.aw, row.ah);
+      // Without a mask of its own a part is masked by its shape: white where it is, black around it.
+      if (!sheet[which]) {
+        x.globalCompositeOperation = 'source-in';
+        x.fillStyle = '#fff';
+        x.fillRect(0, 0, row.aw, row.ah);
+        x.globalCompositeOperation = 'destination-over';
+        x.fillStyle = '#000';
+        x.fillRect(0, 0, row.aw, row.ah);
+      }
     }
     return kept[which];
   }
@@ -183,11 +198,14 @@
   /*
    * Lays the chosen parts, in their materials, over the car's picture on `ctx`. `car` holds the factory
    * picture's measurements and `V` those of the picture drawn; `overlay` draws a whole kit that comes as
-   * a transparent layer. Returns the cut-outs a respray must put back: bare steel, not paint.
+   * a transparent layer. A kit that is `parts` only is laid on like parts picked one by one. Returns the cut-outs a respray must put back: bare steel, not paint.
    */
   function fit(ctx, { carId, car, V, look, frame, overlay }) {
-    const sheet = sheets[carId], full = look.photoKit, steel = [];
-    if (!sheet || !ready(carId)) {
+    const steel = [];
+    if (!look.photoKit && !Object.keys(look.body || {}).length) return steel;
+    const sheet = sheets[carId], kit = G.PHOTO.kits(carId)[look.photoKit - 1], full = kit && !kit.parts ? look.photoKit : 0;
+    if (!sheet) {
+      if (supports(carId)) load(carId);
       if (overlay) overlay();
       return steel;
     }
@@ -213,7 +231,19 @@
       for (const slot of kitted) wear(slot, full, false, material(look, slot));
       return steel;
     }
-    const lifts = G.BODY_DATA[carId].lift;
+    const { lift: lifts, stands = [] } = G.BODY_DATA[carId];
+    // A factory wing that stands clear of the body makes room for the kit's.
+    for (const slot of stands) {
+      if (!shown(carId, slot, look)) continue;
+      ctx.save();
+      ctx.globalCompositeOperation = 'destination-out';
+      for (const row of rowsOf(carId, slot, 0, false)) {
+        const at = spot(row, car, frame, 0);
+        // A pixel to every side as well, or its soft outline stays as a hairline.
+        for (let i = 0; i < 9; i++) ctx.drawImage(piece(sheet, row, 'colour'), at.x + (i % 3) - 1, at.y + Math.floor(i / 3) - 1, at.w, at.h);
+      }
+      ctx.restore();
+    }
     for (const slot of order) {
       const kit = shown(carId, slot, look), host = G.BODY_HOST[slot];
       if (!kit) continue;
@@ -270,5 +300,5 @@
     return kit ? G.BODY_DATA[carId].mouths[kit] || null : null;
   }
 
-  G.BODY = { SLOTS, MATERIALS, supports, has, hasStock, kitsFor, slotsFor, shown, material, key, clean, load, ready, fit, reach, frame, pipes };
+  G.BODY = { SLOTS, MATERIALS, supports, has, hasStock, kitsFor, slotsFor, shown, material, key, clean, load, loadAll, arrived() {}, ready, fit, reach, frame, pipes };
 })(window.G = window.G || {});

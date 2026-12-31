@@ -38,7 +38,7 @@ const OLD_SAVE = {
   const load = async () => {
     await page.reload();
     await page.waitForSelector('.page');
-    await page.evaluate(() => Promise.all([window.G.ART.load(), window.G.PHOTO.load(), window.G.PHOTO.loadKits()]));
+    await page.evaluate(() => Promise.all([window.G.ART.load(), window.G.PHOTO.load(), window.G.PHOTO.loadKits(), window.G.BODY.loadAll()]));
     await page.waitForTimeout(250);
   };
   await page.goto(url);
@@ -354,6 +354,27 @@ const OLD_SAVE = {
   const mixed = await saved();
   ok(mixed.cash === kitted.cash && mixed.cars[0].build.photoKit === 0 && mixed.cars[0].build.body.front.k === 1 && mixed.cars[0].build.body.spoiler.k === 2,
     'one part swaps back for free and the rest of the kit stays on');
+
+  // Every car has four kits; most are cut-out parts, fetched when first worn.
+  const worn = await page.evaluate(async () => {
+    const bare = G.DATA.CARS.filter((c) => G.PHOTO.kits(c.id).length !== 4 || [1, 2, 3, 4].some((k) => !G.BODY.slotsFor(c.id).some((s) => G.BODY.has(c.id, s.id, k)))).map((c) => c.id);
+    const seen = (id, set) => {
+      const c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true });
+      c.width = 700; c.height = 300;
+      G.RENDER.drawCar(x, Object.assign(G.PHYS.newBuild(id), set), { x: 80, ground: 260, s: 1, spin: 0 });
+      return x.getImageData(0, 0, 700, 300).data;
+    };
+    const differ = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) + Math.abs(a[i + 3] - b[i + 3]) > 60) n++; return n; };
+    const plain = [], same = [];
+    for (const { id } of G.DATA.CARS) {
+      const stock = seen(id, {});
+      for (const k of [1, 2, 3, 4]) if (differ(stock, seen(id, { photoKit: k })) < 250) plain.push(id + k);
+      if (differ(stock, seen(id, {}))) same.push(id);
+    }
+    return { bare, plain, same };
+  });
+  ok(!worn.bare.length, 'every car has four kits with parts (' + worn.bare + ')');
+  ok(!worn.plain.length && !worn.same.length, 'every kit shows on its car (' + worn.plain + ' ' + worn.same + ')');
 
   // The kits were redrawn in another order: an older save keeps the ones that live on and is paid back for the rest.
   await page.evaluate(() => {

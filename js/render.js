@@ -1033,7 +1033,7 @@
     };
   }
 
-  const bodyKey = (id, l, k) => ['b', id, l.driver || '', l.mirrored ? 'm' : '', l.paint, l.finish, l.tint, l.decal, l.decalColor, l.xenon, l.charger, l.exhaust, l.intercooler > 0, l.nitrous > 0, l.photoKit, G.BODY.key(l.body), k].join();
+  const bodyKey = (id, l, k) => ['b', id, l.driver || '', l.mirrored ? 'm' : '', l.paint, l.finish, l.tint, l.decal, l.decalColor, l.xenon, l.charger, l.exhaust, l.intercooler > 0, l.nitrous > 0, l.photoKit, G.BODY.key(l.body), G.BODY.ready(id), k].join();
   const wheelFor = (r, look, k) => remember(['w', r, look.wheel, look.rim, look.rimSize, look.caliper, look.plain, G.RIMS.key(look.rimPaint), G.RIMS.ready(), k].join(), () => makeWheel(r, look, k));
 
   function drawWheel(ctx, wheel, x, y, w, spin, blur) {
