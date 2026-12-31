@@ -23,23 +23,24 @@
   // How much car one weave picture covers, in cm: drawn large enough to read on a phone.
   const WEAVE_CM = { [CARBON]: 26, [FORGED]: 40 };
 
-  // car -> slot -> kit -> { part: [...], whole: [...] }: rows cut for the factory picture, and for a kit's own.
+  // car -> slot -> kit -> { part: [...], under: [...] }: the part's own cut-outs, and the mends that go down
+  // first, over what it took off the car.
   const index = {};
   for (const [car, table] of Object.entries(G.BODY_DATA)) {
     index[car] = {};
-    for (const [slot, kit, whole, x, y, w, h, u, v, aw, ah] of table.parts) {
+    for (const [slot, kit, under, x, y, w, h, u, v, aw, ah] of table.parts) {
       const kits = (index[car][slot] = index[car][slot] || {});
-      const rows = (kits[kit] = kits[kit] || { part: [], whole: [] });
-      (whole ? rows.whole : rows.part).push({ x, y, w, h, u, v, aw, ah });
+      const rows = (kits[kit] = kits[kit] || { part: [], under: [] });
+      (under ? rows.under : rows.part).push({ x, y, w, h, u, v, aw, ah });
     }
   }
-  const rowsOf = (car, slot, kit, whole) => {
+  const rowsOf = (car, slot, kit, under) => {
     const rows = index[car] && index[car][slot] && index[car][slot][kit];
-    return rows ? rows[whole ? 'whole' : 'part'] : [];
+    return rows ? rows[under ? 'under' : 'part'] : [];
   };
 
   const supports = (car) => !!index[car];
-  const has = (car, slot, kit) => rowsOf(car, slot, kit, false).length > 0;
+  const has = (car, slot, kit) => rowsOf(car, slot, kit).length > 0;
   // The kits that bring a part for a slot, and whether a material has anything to go on with the factory's.
   const kitsFor = (car, slot) => Object.keys((index[car] && index[car][slot]) || {}).map(Number).filter((k) => k && has(car, slot, k));
   const hasStock = (car, slot) => has(car, slot, 0);
@@ -100,11 +101,11 @@
     return kept[which];
   }
 
-  // Where a row lands on the sprite. `m` is the picture its numbers are measured on, `lift` raises it.
-  function spot(row, m, { k, padX, top }, lift) {
+  // Where a row lands on the sprite. `car` holds the measurements of the picture, `lift` raises the part.
+  function spot(row, car, { k, padX, top }, lift) {
     return {
-      x: Math.round((padX + (row.x - m.x0) / m.ppc) * k), y: Math.round((top + (row.y - lift - m.ground) / m.ppc) * k),
-      w: Math.max(1, Math.round((row.w / m.ppc) * k)), h: Math.max(1, Math.round((row.h / m.ppc) * k)),
+      x: Math.round((padX + (row.x - car.x0) / car.ppc) * k), y: Math.round((top + (row.y - lift - car.ground) / car.ppc) * k),
+      w: Math.max(1, Math.round((row.w / car.ppc) * k)), h: Math.max(1, Math.round((row.h / car.ppc) * k)),
     };
   }
 
@@ -119,9 +120,10 @@
   /*
    * Remakes the pixels of `ctx` inside `box` in material m, as far as the weight picture says. What was
    * there gives the shading, so creases and highlights carry over. `at` is the box's place on the sprite,
-   * which keeps the weave of neighbouring parts in step.
+   * which keeps the weave of neighbouring parts in step. `cover`, for a white car, says in its red channel
+   * where the paint is: a material takes that paint away, or with PAINTED adds to it.
    */
-  function surface(ctx, box, weight, m, k, base, at) {
+  function surface(ctx, box, weight, m, k, base, at, cover) {
     const x0 = Math.max(0, box.x), y0 = Math.max(0, box.y);
     const w = Math.min(ctx.canvas.width, box.x + box.w) - x0, h = Math.min(ctx.canvas.height, box.y + box.h) - y0;
     if (w <= 0 || h <= 0) return;
@@ -130,6 +132,7 @@
     mask.drawImage(weight, box.x - x0, box.y - y0, box.w, box.h);
     const weights = mask.getImageData(0, 0, w, h).data;
     const image = ctx.getImageData(x0, y0, w, h), px = image.data;
+    const painted = cover && cover.getImageData(x0, y0, w, h);
     const light = (i) => (px[i] * 77 + px[i + 1] * 150 + px[i + 2] * 29) >> 8;
 
     // The part's usual brightness is what "neither lit nor shaded" means for it.
@@ -151,6 +154,7 @@
       for (let n = 0; n < w; n++, i += 4) {
         const t = weights[i] / 255;
         if (!t || !px[i + 3]) continue;
+        if (painted) painted.data[i] += ((m === PAINTED ? 255 : 0) - painted.data[i]) * t;
         const lum = light(i), rel = lum / usual;
         let r, g, b;
         if (m === PAINTED) {
@@ -177,68 +181,103 @@
       }
     }
     ctx.putImageData(image, x0, y0);
+    if (painted) cover.putImageData(painted, x0, y0);
+  }
+
+  // Where the paint is on a loose part, as a picture the shape of the part. The mask atlas holds it in green.
+  function paintOf(sheet, row, layer) {
+    const x = readable(canvas(layer.width, layer.height));
+    x.drawImage(G.PHOTO.shrink(piece(sheet, row, 'mask'), layer.width, layer.height), 0, 0);
+    const image = x.getImageData(0, 0, layer.width, layer.height), px = image.data;
+    const shape = layer.getContext('2d').getImageData(0, 0, layer.width, layer.height).data;
+    for (let i = 0; i < px.length; i += 4) {
+      px[i] = px[i + 2] = px[i + 1];
+      px[i + 3] = shape[i + 3];
+    }
+    x.putImageData(image, 0, 0);
+    return x;
   }
 
   // ---------- fitting ----------
+  // Takes the factory's part off the car, where a kit's part may not lie over all of it. The outlines are on
+  // the factory picture.
+  function wipe(ctx, outlines, car, { k, padX, top }) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-out';
+    // one at a time: filled together, two that overlap can cancel each other
+    for (const outline of outlines) {
+      ctx.beginPath();
+      outline.forEach(([u, v], i) => ctx[i ? 'lineTo' : 'moveTo']((padX + (u - car.x0) / car.ppc) * k, (top + (v - car.ground) / car.ppc) * k));
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   /*
-   * Lays the chosen parts, in their materials, over the car's picture on `ctx`. `car` holds the factory
-   * picture's measurements and `V` those of the picture drawn; `overlay` draws a whole kit that comes as
-   * a transparent layer. Returns the cut-outs a respray must put back: bare steel, not paint.
+   * Lays the chosen parts, in their materials, over the car's picture on `ctx`. `car` holds the picture's
+   * measurements and `V` its layers; `overlay` draws a whole kit that comes as a transparent layer.
+   * Returns the cut-outs a respray must put back: bare steel, not paint.
    */
-  function fit(ctx, { carId, car, V, look, frame, overlay }) {
-    const sheet = sheets[carId], full = look.photoKit, steel = [];
+  function fit(ctx, { carId, car, look, frame, overlay, cover }) {
+    const sheet = sheets[carId], steel = [];
     if (!sheet || !ready(carId)) {
       if (overlay) overlay();
       return steel;
     }
-    const wear = (slot, kit, whole, m) => {
-      for (const row of rowsOf(carId, slot, kit, whole)) {
-        const at = spot(row, whole ? V : car, frame, 0);
-        surface(ctx, at, piece(sheet, row, 'mask'), m, frame.k, car.base, { x: 0, y: 0 });
+    const wear = (slot, kit, m) => {
+      for (const row of rowsOf(carId, slot, kit)) {
+        const at = spot(row, car, frame, 0);
+        surface(ctx, at, piece(sheet, row, 'mask'), m, frame.k, car.base, { x: 0, y: 0 }, cover);
       }
     };
-    const order = G.BODY_DATA[carId].order || ORDER;
+    const table = G.BODY_DATA[carId], order = table.order || ORDER;
     const own = order.filter((slot) => material(look, slot) && !shown(carId, slot, look));
-    const kitted = order.filter((slot) => material(look, slot) && shown(carId, slot, look));
-
-    // A kit that is a picture of the whole car is already down: its own rows say where each part is.
-    if (full && !overlay) {
-      for (const slot of [...own, ...kitted]) wear(slot, full, true, material(look, slot));
-      return steel;
-    }
     // The factory car's own parts first, so that a kit part laid over one covers it.
-    for (const slot of own) wear(slot, 0, false, material(look, slot));
+    for (const slot of own) wear(slot, 0, material(look, slot));
     if (overlay) {
       overlay();
-      for (const slot of kitted) wear(slot, full, false, material(look, slot));
+      for (const slot of order) if (material(look, slot) && shown(carId, slot, look)) wear(slot, look.photoKit, material(look, slot));
       return steel;
     }
-    const lifts = G.BODY_DATA[carId].lift;
-    for (const slot of order) {
-      const kit = shown(carId, slot, look), host = G.BODY_HOST[slot];
-      if (!kit) continue;
-      const lift = host && shown(carId, host, look) !== kit ? (lifts[slot] && lifts[slot][kit]) || 0 : 0;
-      const m = material(look, slot);
-      for (const row of rowsOf(carId, slot, kit, false)) {
-        const at = spot(row, car, frame, lift);
-        const layer = canvas(at.w, at.h), x = readable(layer);
-        x.imageSmoothingQuality = 'high';
-        x.drawImage(G.PHOTO.shrink(piece(sheet, row, 'colour'), at.w, at.h), 0, 0);
-        if (m) surface(x, { x: 0, y: 0, w: layer.width, h: layer.height }, piece(sheet, row, 'mask'), m, frame.k, car.base, at);
-        ctx.drawImage(layer, at.x, at.y);
-        if (slot === 'exhaust' && m !== PAINTED) steel.push({ layer, x: at.x, y: at.y });
+
+    // One cut-out, at the size it takes on the sprite, in its material.
+    const lay = (row, lift, m) => {
+      const at = spot(row, car, frame, lift);
+      const layer = canvas(at.w, at.h), x = readable(layer);
+      x.imageSmoothingQuality = 'high';
+      x.drawImage(G.PHOTO.shrink(piece(sheet, row, 'colour'), at.w, at.h), 0, 0);
+      const paint = cover && paintOf(sheet, row, layer);
+      if (m) surface(x, { x: 0, y: 0, w: layer.width, h: layer.height }, piece(sheet, row, 'mask'), m, frame.k, car.base, at, paint);
+      ctx.drawImage(layer, at.x, at.y);
+      if (paint) cover.drawImage(paint.canvas, at.x, at.y);
+      return { layer, x: at.x, y: at.y };
+    };
+    const worn = order.map((slot) => ({ slot, kit: shown(carId, slot, look) })).filter((part) => part.kit);
+    // Everything a part takes off the car comes off, and is mended, before any part goes on: no mend may
+    // end up over another part.
+    for (const { slot, kit } of worn) {
+      const gone = table.wipe && table.wipe[slot] && table.wipe[slot][kit];
+      if (gone) for (const c of cover ? [ctx, cover] : [ctx]) wipe(c, gone, car, frame);
+    }
+    for (const { slot, kit } of worn) for (const row of rowsOf(carId, slot, kit, true)) lay(row, 0, 0);
+    for (const { slot, kit } of worn) {
+      const host = G.BODY_HOST[slot], m = material(look, slot);
+      const lift = host && shown(carId, host, look) !== kit ? (table.lift[slot] && table.lift[slot][kit]) || 0 : 0;
+      for (const row of rowsOf(carId, slot, kit)) {
+        const laid = lay(row, lift, m);
+        if (slot === 'exhaust' && m !== PAINTED) steel.push(laid);
       }
     }
     return steel;
   }
 
-  // How far the parts picked one by one reach behind the tail and past the nose, and how far the lowest of
-  // them stands off the road, all in cm. null when the car wears none.
+  // How far the parts on the car reach behind the tail and past the nose, and how far the lowest of them
+  // stands off the road, all in cm. null when the car wears none.
   function reach(carId, car, look, length) {
     let back = 0, front = 0, clear = Infinity, any = false;
     for (const slot of ORDER) {
       const kit = shown(carId, slot, look);
-      for (const r of kit ? rowsOf(carId, slot, kit, false) : []) {
+      for (const r of kit ? rowsOf(carId, slot, kit) : []) {
         any = true;
         back = Math.max(back, (car.x0 - r.x) / car.ppc);
         front = Math.max(front, (r.x + r.w - car.x0) / car.ppc - length);
@@ -251,7 +290,7 @@
   // The stretch of car that shows a kit's part (0: the factory's), as [x0, x1, y0, y1] in cm.
   function frame(carId, car, slot, kit) {
     const own = has(carId, slot, kit) ? kit : Object.keys(index[carId][slot]).find((k) => has(carId, slot, k));
-    let rows = rowsOf(carId, slot, own, false);
+    let rows = rowsOf(carId, slot, own);
     const left = () => Math.min(...rows.map((r) => r.x)), right = () => Math.max(...rows.map((r) => r.x + r.w));
     // A part in two places, as arches are, gets a close-up of the bigger piece.
     if ((right() - left()) / car.ppc > 250) rows = [rows.reduce((a, b) => (a.w * a.h > b.w * b.h ? a : b))];
@@ -266,8 +305,9 @@
 
   // The ends of a cut-out exhaust's pipes, [u, v, r] on the factory picture, or null.
   function pipes(carId, look) {
-    const kit = shown(carId, 'exhaust', look);
-    return kit ? G.BODY_DATA[carId].mouths[kit] || null : null;
+    // `tips` names the slots whose cut-outs have pipes in them, the one drawn last first.
+    const table = G.BODY_DATA[carId], kit = (table.tips || ['exhaust']).map((slot) => shown(carId, slot, look)).find(Boolean);
+    return kit ? table.mouths[kit] || null : null;
   }
 
   G.BODY = { SLOTS, MATERIALS, supports, has, hasStock, kitsFor, slotsFor, shown, material, key, clean, load, ready, fit, reach, frame, pipes };

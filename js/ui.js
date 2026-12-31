@@ -75,7 +75,7 @@
   const NAV = [['garage', 'Garage'], ['dealer', 'Dealer'], ['shop', 'Shop'], ['bench', 'Engine'], ['build', 'Workshop'], ['tune', 'Tuning'], ['dyno', 'Dyno'], ['paint', 'Style'], ['race', 'Race']];
 
   // ---------- state ----------
-  const fresh = () => ({ v: 2, ts: 0, cash: START_CASH, xp: 0, crateXp: 0, crates: { street: 1, pro: 0, legend: 0 }, cup: null, trophies: [], cars: [], current: null, beaten: [], pinks: [], units: 'kmh', box: 'auto', volume: 0.8, scene: 'strip', traffic: 'light', dash: 'color', best: {}, top: 0, sprint: { kmh: 0, mph: 0 }, cruiseBest: 0, tut: 0, mia: false, art: 2 });
+  const fresh = () => ({ v: 2, ts: 0, cash: START_CASH, xp: 0, crateXp: 0, crates: { street: 1, pro: 0, legend: 0 }, cup: null, trophies: [], cars: [], current: null, beaten: [], pinks: [], units: 'kmh', box: 'auto', volume: 0.8, scene: 'strip', traffic: 'light', dash: 'color', best: {}, top: 0, sprint: { kmh: 0, mph: 0 }, cruiseBest: 0, tut: 0, mia: false, art: 3 });
   let save = fresh();
   let view = { screen: 'garage', tab: 'induction', peek: false, styleTab: 'paint', meters: 402, kind: 'drag', cls: null, shop: { cat: 'floor', part: null, level: null }, menu: null, crate: null, result: null, confirm: null, settings: false, credits: false, cars: false, dealer: null, tuneTab: 'engine', compare: 'before', look: {}, part: 'front', swapPage: 0, trial: null, last: null };
   let cloudDoc = null, cloudReady = false, writing = false, dirty = false, idleSound = null;
@@ -188,6 +188,7 @@
     const repictured = (carId, was) => out.cars.forEach((c) => { if (c.build.carId === carId && c.build.paint === was) c.build.paint = DATA.CAR[carId].color; });
     if (!s.art) repictured('aventador', '#9ad014');
     if (!(s.art >= 2)) repictured('chiron', '#14307a');
+    if (!(s.art >= 3)) repictured('gt3', '#e8e030');
     out.current = out.cars.some((c) => c.uid === s.current) ? s.current : out.cars[0] ? out.cars[0].uid : null;
     out.beaten = (Array.isArray(s.beaten) ? s.beaten : []).filter((id) => DATA.RIVAL[id]);
     out.units = s.units === 'mph' ? 'mph' : 'kmh';
@@ -485,7 +486,7 @@
 
   function kitCards(car, shown) {
     const carId = car.build.carId;
-    if (!G.PHOTO.kits(carId).length) return '<p class="partnote">No body kits for this car. Kits are made for the Chiron, the Aventador and the 458.</p>';
+    if (!G.PHOTO.kits(carId).length) return '<p class="partnote">No body kits for this car. Kits are made for the Chiron, the Aventador, the 458 and the 911 GT3.</p>';
     const tile = (k, name, cost) => {
       const on = k ? shown.photoKit === k : !shown.photoKit && !Object.keys(shown.body || {}).length;
       return `<button class="tile part ${on ? 'on' : ''}" data-act="kit" data-id="${k}"><canvas data-kit="${k}"></canvas><span>${name}</span>${cost ? `<em>${money(cost)}</em>` : '<em class="have">Owned</em>'}</button>`;
