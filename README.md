@@ -6,4 +6,4 @@ A 2D car racing and tuning game for phones, in plain HTML, CSS and JavaScript.
 
 **Develop:** open `index.html` through any local web server. `python3 test/single.py` rebuilds the one-file version.
 
-Sound credits are in `sounds/CREDITS.txt`, and the font licence is in `fonts/OFL.txt`.
+**License:** the code is under the MIT License (`LICENSE`). The pictures are not covered by it. Sounds and fonts keep their own licenses, listed in `sounds/CREDITS.txt` and `fonts/OFL.txt`.
